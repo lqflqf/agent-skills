@@ -18,6 +18,18 @@ uv run --no-project --with pytest pytest tests/python-project
 
 The tests use a temporary home directory. They do not change your tools or your Git configuration. If `/tmp` is small, set `TMPDIR` to a directory with 1 GB of free space.
 
+## Static checks
+
+Run these checks after each change to Python code. The script tests do not examine `run.py` and `grade.py`.
+
+```bash
+uvx ruff format --check .
+uvx ruff check .
+uvx --with pytest ty check --python-version 3.12 --exclude 'evals/*/fixtures/' .
+```
+
+ty ignores the fixtures, because their dependencies are not installed.
+
 ## Evals
 
 The evals start Copilot CLI in a container that has an empty configuration. Thus, your settings and your other skills have no effect on the result.

@@ -215,7 +215,7 @@ def full(args: argparse.Namespace) -> None:
     evals = json.loads((HERE / "evals.json").read_text())["evals"]
     selected = set(args.only.split(",")) if args.only else None
     root = results_dir("full")
-    summary = []
+    summary: list[dict[str, Any]] = []
     for item in evals:
         if selected and item["id"] not in selected:
             continue
