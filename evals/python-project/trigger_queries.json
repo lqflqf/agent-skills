@@ -1,0 +1,77 @@
+[
+  {
+    "query": "Start a FastAPI service for tracking invoices. I want endpoints to add an invoice and list unpaid ones.",
+    "fixture": "empty",
+    "should_trigger": true
+  },
+  {
+    "query": "i need a small cli in python that cleans up bank csv exports, can you set it up",
+    "fixture": "empty",
+    "should_trigger": true
+  },
+  {
+    "query": "Create a reusable Python library for parsing ISO 8601 durations.",
+    "fixture": "empty",
+    "should_trigger": true
+  },
+  {
+    "query": "Scaffold a new python project called weather-bot in this folder",
+    "fixture": "empty",
+    "should_trigger": true
+  },
+  {
+    "query": "this repo still uses requirements.txt, please move it to my standard python setup",
+    "fixture": "legacy",
+    "should_trigger": true
+  },
+  {
+    "query": "Containerize this Python app so that I can run it on my server.",
+    "fixture": "project",
+    "should_trigger": true
+  },
+  {
+    "query": "Add the requests package to this project.",
+    "fixture": "project",
+    "should_trigger": false
+  },
+  {
+    "query": "Add a slugify function to this project, with tests.",
+    "fixture": "project",
+    "should_trigger": false
+  },
+  {
+    "query": "what does the pre-commit hook in this repo do?",
+    "fixture": "project",
+    "should_trigger": false
+  },
+  {
+    "query": "Create a Node.js CLI that prints the current time in UTC.",
+    "fixture": "empty",
+    "should_trigger": false
+  },
+  {
+    "query": "Write a Dockerfile for this static website. It must use nginx.",
+    "fixture": "website",
+    "should_trigger": false
+  },
+  {
+    "query": "Explain the difference between a list and a tuple in Python.",
+    "fixture": "empty",
+    "should_trigger": false
+  },
+  {
+    "query": "Write something I can publish on PyPI that converts Markdown to plain text.",
+    "fixture": "empty",
+    "should_trigger": true
+  },
+  {
+    "query": "we dont use idna any more, remove that dependency",
+    "fixture": "project",
+    "should_trigger": false
+  },
+  {
+    "query": "Upgrade this project to Python 3.14.",
+    "fixture": "project",
+    "should_trigger": false
+  }
+]

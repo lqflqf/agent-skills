@@ -1,0 +1,51 @@
+#!/bin/sh
+# Installed by the python-project skill.
+# This hook only runs checks. It does not change source files or uv.lock.
+
+fail() {
+    echo "pre-commit: $1" >&2
+    exit 1
+}
+
+# A GUI Git client can start this hook with a minimal PATH.
+PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin"
+export PATH
+command -v uv >/dev/null 2>&1 ||
+    fail "uv is not found. Install it: https://docs.astral.sh/uv/getting-started/installation/"
+PATH="$(uv tool dir --bin):$PATH"
+for tool in ruff ty; do
+    command -v "$tool" >/dev/null 2>&1 || fail "$tool is not found. Run: uv tool install $tool"
+done
+
+# The checks read the files on disk, not the staged versions.
+partly_staged=$(
+    git diff --cached --name-only --relative --diff-filter=ACMR -z -- \
+        '*.py' '*.pyi' pyproject.toml uv.lock |
+        xargs -0 sh -c 'for file; do
+            git --literal-pathspecs diff --quiet -- "$file" || printf "  %s\n" "$file"
+        done' sh
+)
+[ -z "$partly_staged" ] || fail "these files have staged and unstaged changes:
+$partly_staged
+Stage all the changes in each file, or stash the unstaged changes."
+
+# Git sets variables such as GIT_INDEX_FILE. Tests that use Git must not get them.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
+# An active environment from a different project must not replace .venv.
+unset VIRTUAL_ENV
+
+uv sync --quiet --locked --inexact ||
+    fail "the environment is not in sync. If uv.lock is out of date, run: uv lock"
+
+status=0
+check() {
+    "$@" && return
+    echo "pre-commit: FAILED: $*" >&2
+    status=1
+}
+check ruff format --quiet --check .
+check ruff check --quiet --no-fix --no-fix-only --output-format concise .
+check uv run --no-sync ty check --quiet --output-format concise
+check uv run --no-sync pytest --quiet --cov
+exit "$status"

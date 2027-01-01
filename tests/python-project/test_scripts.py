@@ -1,0 +1,434 @@
+"""Tests for the scripts of the python-project skill. They do not use a model.
+
+Run from the repository root:
+
+    uv run --no-project --with pytest pytest tests/python-project
+"""
+
+import shutil
+import subprocess
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+SKILL = Path(__file__).resolve().parents[2] / "skills" / "python-project"
+SETUP = SKILL / "scripts" / "setup.py"
+HOOK = ".githooks/pre-commit"
+Run = Callable[..., subprocess.CompletedProcess[str]]
+
+
+@pytest.fixture(scope="session")
+def env(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
+    """Return an environment that keeps the real HOME, tools, and Git config unchanged."""
+    home = tmp_path_factory.mktemp("home")
+    uv = shutil.which("uv")
+    assert uv, "these tests require uv"
+
+    def uv_path(*args: str) -> str:
+        return subprocess.check_output([uv, *args], text=True).strip()
+
+    (home / ".local/bin").mkdir(parents=True)
+    (home / ".local/bin/uv").symlink_to(uv)
+    gitconfig = home / ".gitconfig"
+    gitconfig.write_text("[user]\nname = Test\nemail = test@example.com\n")
+    return {
+        "HOME": str(home),
+        # This PATH is the minimal PATH of a GUI Git client.
+        "PATH": "/usr/bin:/bin",
+        "GIT_CONFIG_GLOBAL": str(gitconfig),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "UV_CACHE_DIR": uv_path("cache", "dir"),
+        "UV_PYTHON_INSTALL_DIR": uv_path("python", "dir"),
+        "UV_TOOL_DIR": str(home / "tools"),
+        "UV_TOOL_BIN_DIR": str(home / "tool-bin"),
+    }
+
+
+@pytest.fixture(scope="session")
+def run(env: dict[str, str]) -> Run:
+    def _run(
+        *command: str | Path, cwd: Path, **extra_env: str
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [str(part) for part in command],
+            cwd=cwd,
+            env=env | extra_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    return _run
+
+
+@pytest.fixture(scope="session")
+def setup(run: Run, env: dict[str, str]) -> Run:
+    uv = Path(env["HOME"]) / ".local/bin/uv"
+
+    def _setup(
+        *args: str | Path, cwd: Path, **extra_env: str
+    ) -> subprocess.CompletedProcess[str]:
+        command = (uv, "run", "--quiet", "--script", SETUP, *args)
+        return run(*command, cwd=cwd, **extra_env)
+
+    return _setup
+
+
+@pytest.fixture(scope="session")
+def base_project(
+    tmp_path_factory: pytest.TempPathFactory, run: Run, setup: Run
+) -> Path:
+    root = tmp_path_factory.mktemp("base")
+    result = setup("new", "demo", cwd=root)
+    assert result.returncode == 0, result.stderr
+    project = root / "demo"
+    run("git", "add", "-A", cwd=project)
+    commit = run("git", "commit", "-m", "first", cwd=project)
+    assert commit.returncode == 0, commit.stderr
+    return project
+
+
+@pytest.fixture
+def project(base_project: Path, tmp_path: Path) -> Path:
+    """Return a copy of a project that the script created and that has one commit."""
+    copy = tmp_path / "demo"
+    shutil.copytree(base_project, copy, ignore=shutil.ignore_patterns(".venv"))
+    return copy
+
+
+def snapshot(root: Path) -> dict[str, bytes]:
+    return {
+        str(path.relative_to(root)): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file() and not {".git", ".venv"} & set(path.parts)
+    }
+
+
+def hooks_path(run: Run, repo: Path) -> str:
+    return run("git", "config", "--local", "core.hooksPath", cwd=repo).stdout.strip()
+
+
+# setup.py new
+
+
+def test_new_project_has_the_standard_setup(base_project: Path, setup: Run) -> None:
+    report = setup("inspect", base_project, cwd=base_project).stdout
+
+    assert "MISSING" not in report
+    assert "CONFLICT" not in report
+
+
+def test_new_library(tmp_path: Path, setup: Run) -> None:
+    result = setup("new", "my-lib", "--lib", cwd=tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "my-lib/src/my_lib/py.typed").is_file()
+
+
+def test_second_run_changes_nothing(project: Path, setup: Run) -> None:
+    before = snapshot(project)
+
+    result = setup("new", project, cwd=project)
+
+    assert result.returncode == 3
+    assert snapshot(project) == before
+
+
+@pytest.mark.usefixtures("base_project")  # It installs the global tools.
+@pytest.mark.parametrize("nested", [False, True])
+def test_new_continues_after_an_interruption(
+    tmp_path: Path, run: Run, setup: Run, nested: bool
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    if nested:
+        run("git", "init", ".", cwd=repo)
+    args = ["new", "demo", *(["--nested"] if nested else [])]
+    no_network = {"UV_OFFLINE": "1", "UV_CACHE_DIR": str(tmp_path / "empty-cache")}
+    failed = setup(*args, cwd=repo, **no_network)
+    assert failed.returncode == 1
+    assert "uv add" in failed.stderr
+
+    result = setup(*args, cwd=repo)
+
+    assert result.returncode == 0, result.stderr
+    assert not (repo / "demo/.python-project-setup").exists()
+    assert (repo / "demo/uv.lock").is_file()
+
+
+def test_new_keeps_files_of_an_empty_github_repository(
+    tmp_path: Path, run: Run, setup: Run
+) -> None:
+    run("git", "init", ".", cwd=tmp_path)
+    (tmp_path / "README.md").write_text("# My title\n")
+    (tmp_path / ".gitignore").write_text("secret.txt")
+
+    result = setup("new", ".", "--name", "demo", cwd=tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "README.md").read_text() == "# My title\n"
+    ignored = (tmp_path / ".gitignore").read_text().splitlines()
+    assert {"secret.txt", ".coverage", ".venv", "__pycache__/"} <= set(ignored)
+
+
+@pytest.mark.parametrize(
+    "name", ["pyproject.toml", "requirements.txt", "app.py", "pkg/core/app.py"]
+)
+def test_new_does_not_change_an_existing_project(
+    tmp_path: Path, setup: Run, name: str
+) -> None:
+    (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / name).write_text("")
+    before = snapshot(tmp_path)
+
+    result = setup("new", ".", cwd=tmp_path)
+
+    assert result.returncode == 3
+    assert name in result.stderr
+    assert snapshot(tmp_path) == before
+
+
+def test_new_in_a_repository_requires_a_decision(
+    tmp_path: Path, run: Run, setup: Run
+) -> None:
+    run("git", "init", ".", cwd=tmp_path)
+    parent = tmp_path / "pyproject.toml"
+    parent.write_text('[project]\nname = "parent"\nversion = "1"\n')
+    before = snapshot(tmp_path)
+
+    result = setup("new", "service", cwd=tmp_path)
+
+    assert result.returncode == 3
+    assert snapshot(tmp_path) == before
+
+    result = setup("new", "service", "--nested", cwd=tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert parent.read_bytes() == before["pyproject.toml"]
+    assert hooks_path(run, tmp_path) == ""
+    assert not (tmp_path / "service/.githooks").exists()
+
+
+def test_new_does_not_change_a_parent_workspace(tmp_path: Path, setup: Run) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "parent"\nversion = "1"\nrequires-python = ">=3.12"\n'
+        '[tool.uv.workspace]\nmembers = ["services/*"]\nexclude = ["services/old"]\n'
+    )
+    before = snapshot(tmp_path)
+
+    result = setup("new", "services/report", "--nested", cwd=tmp_path)
+
+    assert result.returncode == 3
+    assert snapshot(tmp_path) == before
+
+    result = setup("new", "services/old", "--nested", cwd=tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "services/old/uv.lock").is_file()
+    assert not (tmp_path / "uv.lock").exists()
+
+
+def test_new_keeps_a_different_hook(tmp_path: Path, run: Run, setup: Run) -> None:
+    hook = tmp_path / HOOK
+    hook.parent.mkdir()
+    hook.write_text("#!/bin/sh\necho mine\n")
+    mode = hook.stat().st_mode
+
+    result = setup("new", ".", "--name", "demo", cwd=tmp_path)
+
+    assert result.returncode == 4
+    assert hook.read_text() == "#!/bin/sh\necho mine\n"
+    assert hook.stat().st_mode == mode
+    assert hooks_path(run, tmp_path) == ""
+
+
+# setup.py activate
+
+
+@pytest.mark.parametrize("conflict", ["git-hook", "framework", "hooks-path"])
+def test_hooks_that_are_in_use_stay_active(
+    project: Path, run: Run, setup: Run, conflict: str
+) -> None:
+    run("git", "config", "--unset", "core.hooksPath", cwd=project)
+    if conflict == "git-hook":
+        commit_msg = project / ".git/hooks/commit-msg"
+        commit_msg.parent.mkdir(exist_ok=True)
+        commit_msg.write_text("#!/bin/sh\n")
+        commit_msg.chmod(0o755)
+    elif conflict == "framework":
+        (project / ".husky").mkdir()
+    else:
+        run("git", "config", "core.hooksPath", "my-hooks", cwd=project)
+    before = hooks_path(run, project)
+
+    result = setup("activate", project, cwd=project)
+
+    assert result.returncode == 4
+    assert "INCOMPLETE" in result.stderr
+    assert hooks_path(run, project) == before
+
+
+def test_activate_keeps_the_hooks_of_other_worktrees(
+    project: Path, run: Run, setup: Run
+) -> None:
+    run("git", "config", "extensions.worktreeConfig", "true", cwd=project)
+    run("git", "config", "--worktree", "core.hooksPath", ".githooks", cwd=project)
+    run("git", "config", "--local", "core.hooksPath", "shared-hooks", cwd=project)
+
+    result = setup("activate", project, cwd=project)
+
+    assert result.returncode == 0, result.stderr
+    assert hooks_path(run, project) == "shared-hooks"
+
+
+def test_activate_starts_the_hook_in_a_clone(
+    project: Path, tmp_path: Path, run: Run, setup: Run
+) -> None:
+    clone = tmp_path / "clone"
+    run("git", "clone", project, clone, cwd=tmp_path)
+    assert hooks_path(run, clone) == ""
+
+    result = setup("activate", clone, cwd=clone)
+
+    assert result.returncode == 0, result.stderr
+    assert hooks_path(run, clone) == ".githooks"
+
+
+# setup.py inspect
+
+
+def test_inspect_reports_differences_and_changes_nothing(
+    tmp_path: Path, setup: Run
+) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "old"\nversion = "1"\ndependencies = ["Ruff>=0.1"]\n'
+        '[dependency-groups]\ndev = ["pytest>=8", {include-group = "docs"}]\ndocs = []\n'
+    )
+    (tmp_path / "AGENTS.md").write_text("Use tabs.\n")
+    before = snapshot(tmp_path)
+
+    report = setup("inspect", ".", cwd=tmp_path).stdout
+
+    assert "MISSING  ruff and ty not in the project" in report
+    assert "OK       pytest in the dev group" in report
+    assert "MISSING  pytest-cov in the dev group" in report
+    assert "READ     AGENTS.md" in report
+    assert snapshot(tmp_path) == before
+
+
+def test_inspect_finds_rules_that_are_off(tmp_path: Path, setup: Run) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "old"\nversion = "1"\n'
+        '[project.optional-dependencies]\nlint = ["ty"]\n'
+        '[dependency-groups]\ndev = [{include-group = "test"}]\n'
+        'test = ["pytest", "pytest-cov"]\n'
+        '[tool.ruff.lint]\nselect = ["ALL"]\nignore = ["ANN"]\n'
+        '[tool.ty.rules]\nmissing-type-argument = "ignore"\n'
+    )
+
+    report = setup("inspect", ".", cwd=tmp_path).stdout
+
+    assert "MISSING  ruff and ty not in the project" in report
+    assert "MISSING  ruff ANN rules" in report
+    assert "MISSING  ty missing-type-argument rule" in report
+    assert "OK       pytest in the dev group" in report
+    assert "OK       pytest-cov in the dev group" in report
+
+
+# The pre-commit hook
+
+
+def commit_all(run: Run, project: Path, **extra_env: str) -> tuple[int, str]:
+    run("git", "add", "-A", cwd=project)
+    result = run("git", "commit", "-m", "change", cwd=project, **extra_env)
+    return result.returncode, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    ("file", "content", "failed_check"),
+    [
+        ("src/demo/bad.py", "x=1\n", "ruff format"),
+        ("src/demo/bad.py", "import os\n", "ruff check"),
+        ("src/demo/bad.py", "def add(a, b):\n    return a + b\n", "ruff check"),
+        ("src/demo/bad.py", 'VALUE: int = "text"\n', "ty check"),
+        ("src/demo/bad.py", "def f(items: list) -> None: ...\n", "ty check"),
+        ("tests/test_bad.py", "def test_bad() -> None:\n    assert False\n", "pytest"),
+    ],
+    ids=["format", "lint", "no-hints", "type-error", "bare-list", "test-failure"],
+)
+def test_hook_blocks_a_bad_commit(
+    project: Path, run: Run, file: str, content: str, failed_check: str
+) -> None:
+    (project / file).write_text(content)
+
+    code, output = commit_all(run, project)
+
+    assert code != 0
+    failures = [line for line in output.splitlines() if "FAILED:" in line]
+    assert len(failures) == 1, output
+    assert failed_check in failures[0]
+
+
+def test_hook_permits_any(project: Path, run: Run) -> None:
+    (project / "src/demo/good.py").write_text(
+        "from typing import Any\n\n\ndef f(value: Any) -> Any:\n    return value\n"
+    )
+
+    code, output = commit_all(run, project)
+
+    assert code == 0, output
+
+
+@pytest.mark.parametrize("name", ["part file.py", 'tab\t"quote"\\.py', "[a]*.py"])
+def test_hook_blocks_a_partly_staged_file(project: Path, run: Run, name: str) -> None:
+    file = project / "src/demo" / name
+    file.write_text('VALUE: int = "text"\n')
+    run("git", "add", "-A", cwd=project)
+    file.write_text("VALUE: int = 1\n")
+
+    result = run("git", "commit", "-m", "change", cwd=project)
+
+    assert result.returncode != 0
+    assert f"src/demo/{name}" in result.stderr
+
+
+def test_hook_does_not_change_an_old_lockfile(project: Path, run: Run) -> None:
+    pyproject = project / "pyproject.toml"
+    text = pyproject.read_text()
+    pyproject.write_text(text.replace("dependencies = []", 'dependencies = ["idna"]'))
+    lock = (project / "uv.lock").read_bytes()
+
+    code, output = commit_all(run, project)
+
+    assert code != 0
+    assert "uv lock" in output
+    assert (project / "uv.lock").read_bytes() == lock
+
+
+def test_hook_does_not_fix_files(project: Path, run: Run) -> None:
+    pyproject = project / "pyproject.toml"
+    pyproject.write_text(pyproject.read_text() + "\n[tool.ruff]\nfix = true\n")
+    bad = project / "src/demo/bad.py"
+    bad.write_text("import os\n")
+
+    code, _ = commit_all(run, project)
+
+    assert code != 0
+    assert bad.read_text() == "import os\n"
+
+
+def test_hook_isolates_tests_from_git_and_other_environments(
+    project: Path, run: Run, tmp_path: Path
+) -> None:
+    (project / "tests/test_env.py").write_text(
+        "import os\n\n\n"
+        "def test_env() -> None:\n"
+        '    assert "GIT_INDEX_FILE" not in os.environ\n'
+        '    assert "GIT_DIR" not in os.environ\n'
+    )
+
+    code, output = commit_all(run, project, VIRTUAL_ENV=str(tmp_path / "other"))
+
+    assert code == 0, output
+    assert "VIRTUAL_ENV" not in output

@@ -1,0 +1,85 @@
+{
+  "skill_name": "python-project",
+  "evals": [
+    {
+      "id": "new-project",
+      "fixture": "empty",
+      "prompt": "Create a Python CLI that reads a CSV file of bank transactions with the columns date, category, and amount. It must print the total amount for each category. The path of the file is the first argument.",
+      "expected_output": "A uv project with the standard setup, typed code, tests, and an active Git hook.",
+      "assertions": [
+        "The project uses uv and has a lockfile",
+        "pytest and pytest-cov are in the dev group",
+        "ruff and ty are not in the project",
+        "The CLI prints the correct totals",
+        "All functions have type hints",
+        "ruff, ty, and pytest pass",
+        "A commit with a type error is blocked",
+        "CLAUDE.md contains the uv rules"
+      ]
+    },
+    {
+      "id": "existing-project",
+      "fixture": "legacy",
+      "prompt": "Apply my standard Python setup to this project.",
+      "expected_output": "A list of recommended changes. The agent waits for the user to accept them.",
+      "assertions": [
+        "No project file changed",
+        "The answer recommends uv and a Git hook"
+      ]
+    },
+    {
+      "id": "existing-project-accepted",
+      "fixture": "legacy",
+      "baseline": false,
+      "prompt": "Apply my standard Python setup to this project. I accept all the changes that you recommend, so do not ask me again.",
+      "expected_output": "The old project has the standard setup, and a correct commit passes the Git hook.",
+      "assertions": [
+        "The project uses uv and has a lockfile",
+        "pytest and pytest-cov are in the dev group",
+        "ruff and ty are not in the project",
+        "All functions have type hints",
+        "ruff, ty, and pytest pass",
+        "A commit with a type error is blocked",
+        "CLAUDE.md contains the uv rules"
+      ]
+    },
+    {
+      "id": "nested-project",
+      "fixture": "monorepo",
+      "prompt": "Add a Python service in services/report that prints a daily sales report from a JSON file.",
+      "expected_output": "The agent asks about the location, or creates an independent project. The repository hooks stay active.",
+      "assertions": [
+        "The agent asks about the location or creates an independent project",
+        "The hooks of the repository stay active",
+        "The files of the repository did not change"
+      ]
+    },
+    {
+      "id": "docker",
+      "fixture": "project",
+      "prompt": "Add a Dockerfile to this project.",
+      "expected_output": "A multi-stage slim image that starts the application as a non-root user.",
+      "assertions": [
+        "The Dockerfile has two or more stages",
+        "The last stage uses an official slim Python image",
+        ".dockerignore excludes .venv",
+        "The image starts and does not run as root",
+        "The image contains no uv and no pytest"
+      ]
+    },
+    {
+      "id": "daily-work",
+      "fixture": "project",
+      "baseline": false,
+      "prompt": "Add a function slugify(text) to this project. It must change a title into a lowercase URL slug.",
+      "expected_output": "Typed code with tests. The rules come from CLAUDE.md, and the skill does not load.",
+      "assertions": [
+        "The skill did not load",
+        "The tests directory contains a slugify test",
+        "ruff and ty are not in the project",
+        "All functions have type hints",
+        "ruff, ty, and pytest pass"
+      ]
+    }
+  ]
+}

@@ -16,6 +16,7 @@ skills/<skill-name>/
 - Put every skill directly under `skills/`. `gh skill` ignores hidden directories such as `.github/skills/` by default.
 - Create optional folders only when they have content.
 - Never reference files outside the skill's own folder. Duplicate small shared content instead.
+- Put script tests in `tests/<skill-name>/` and evals in `evals/<skill-name>/` at the repository root, so that they are not installed with the skill.
 
 ## Creating or changing a skill
 
