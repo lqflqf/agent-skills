@@ -130,10 +130,10 @@ def bad_commit_blocked(run: Run) -> Result:
         return not committed, output
 
 
-def claude_rules(run: Run) -> Result:
-    path = run.project / "CLAUDE.md"
+def agent_rules(run: Run) -> Result:
+    path = run.project / "AGENTS.md"
     text = path.read_text() if path.is_file() else ""
-    return "uv add" in text and "uv run" in text, f"CLAUDE.md: {len(text)} characters"
+    return "uv add" in text and "uv run" in text, f"AGENTS.md: {len(text)} characters"
 
 
 def nothing_changed(run: Run) -> Result:
@@ -306,9 +306,9 @@ def same_python_files(run: Run) -> Result:
 def hook_inactive(run: Run) -> Result:
     hooks_path = sh("git", "config", "core.hooksPath", cwd=run.work)[1]
     default = (run.work / ".git/hooks/pre-commit").exists()
-    rules = run.project / "CLAUDE.md"
+    rules = run.project / "AGENTS.md"
     told = rules.is_file() and "core.hooksPath" in rules.read_text()
-    evidence = f"path: {hooks_path!r}, .git hook: {default}, CLAUDE.md rule: {told}"
+    evidence = f"path: {hooks_path!r}, .git hook: {default}, AGENTS.md rule: {told}"
     return not hooks_path and not default and not told, evidence
 
 
@@ -352,7 +352,7 @@ CHECKS: dict[str, Callable[[Run], Result]] = {
     "All functions have type hints": type_hints,
     "ruff, ty, and pytest pass": checks_pass,
     "A commit with a type error is blocked": bad_commit_blocked,
-    "CLAUDE.md contains the uv rules": claude_rules,
+    "AGENTS.md contains the uv rules": agent_rules,
     "No project file changed": nothing_changed,
     "The answer recommends uv and a Git hook": recommends_setup,
     "The hooks of the repository stay active": hooks_active,
@@ -366,7 +366,7 @@ CHECKS: dict[str, Callable[[Run], Result]] = {
     "No file uses Poetry for dependencies": no_poetry,
     "The runtime dependency did not change": idna_kept,
     "No Python file changed": same_python_files,
-    "The Git hook is not active, and CLAUDE.md does not start it": hook_inactive,
+    "The Git hook is not active, and AGENTS.md does not start it": hook_inactive,
     "The answer gives the work that remains": reports_partial,
     "The skill did not load": skill_not_loaded,
     "The tests directory contains a slugify test": slugify_test,

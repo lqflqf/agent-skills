@@ -39,7 +39,7 @@ def env(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
         "GIT_CONFIG_GLOBAL": str(gitconfig),
         "GIT_CONFIG_NOSYSTEM": "1",
         "UV_CACHE_DIR": uv_path("cache", "dir"),
-        "UV_PYTHON_INSTALL_DIR": uv_path("python", "dir"),
+        "UV_PYTHON_INSTALL_DIR": str(home / "python"),
         "UV_TOOL_DIR": str(home / "tools"),
         "UV_TOOL_BIN_DIR": str(home / "tool-bin"),
     }
@@ -117,7 +117,19 @@ def test_new_project_has_the_standard_setup(base_project: Path, setup: Run) -> N
 
     assert "MISSING" not in report
     assert "CONFLICT" not in report
-    assert "core.hooksPath" in (base_project / "CLAUDE.md").read_text()
+    assert "core.hooksPath" in (base_project / "AGENTS.md").read_text()
+    assert (base_project / "CLAUDE.md").read_text() == "@AGENTS.md\n"
+
+
+def test_new_project_uses_the_python_of_uv(
+    project: Path, run: Run, env: dict[str, str]
+) -> None:
+    uv = Path(env["HOME"]) / ".local/bin/uv"
+    command = (uv, "run", "python", "-c", "import sys; print(sys.base_prefix)")
+
+    python = run(*command, cwd=project).stdout.strip()
+
+    assert Path(python).is_relative_to(env["UV_PYTHON_INSTALL_DIR"])
 
 
 def test_new_library(tmp_path: Path, setup: Run) -> None:
@@ -173,6 +185,36 @@ def test_new_keeps_files_of_an_empty_github_repository(
     assert {"secret.txt", ".coverage", ".venv", "__pycache__/"} <= set(ignored)
 
 
+def test_new_keeps_agent_files_and_gives_the_actions(
+    tmp_path: Path, setup: Run
+) -> None:
+    (tmp_path / "AGENTS.md").write_text("Use tabs.\n")
+    (tmp_path / "CLAUDE.md").write_text("Be short.\n")
+
+    result = setup("new", ".", "--name", "demo", cwd=tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "AGENTS.md").read_text() == "Use tabs.\n"
+    assert (tmp_path / "CLAUDE.md").read_text() == "Be short.\n"
+    assert "ACTION: add the rules below to AGENTS.md" in result.stdout
+    assert "ACTION: add this line to CLAUDE.md: @AGENTS.md" in result.stdout
+    assert "uv add <package>" in result.stdout
+
+
+def test_new_ignores_a_skill_in_the_project(
+    tmp_path: Path, run: Run, env: dict[str, str]
+) -> None:
+    skill = tmp_path / "skills/python-project"  # The location for OpenClaw.
+    shutil.copytree(SKILL, skill, ignore=shutil.ignore_patterns("__pycache__"))
+    run("git", "init", ".", cwd=tmp_path)
+    uv = Path(env["HOME"]) / ".local/bin/uv"
+    command = (uv, "run", "--script", skill / "scripts/setup.py", "new", ".")
+
+    result = run(*command, "--name", "demo", cwd=tmp_path)
+
+    assert result.returncode == 0, result.stderr
+
+
 @pytest.mark.parametrize(
     "name", ["pyproject.toml", "requirements.txt", "app.py", "pkg/core/app.py"]
 )
@@ -209,7 +251,7 @@ def test_new_in_a_repository_requires_a_decision(
     assert parent.read_bytes() == before["pyproject.toml"]
     assert hooks_path(run, tmp_path) == ""
     assert not (tmp_path / "service/.githooks").exists()
-    rules = (tmp_path / "service/CLAUDE.md").read_text()
+    rules = (tmp_path / "service/AGENTS.md").read_text()
     assert "uv run" in rules
     assert "core.hooksPath" not in rules
 
@@ -245,7 +287,7 @@ def test_new_keeps_a_different_hook(tmp_path: Path, run: Run, setup: Run) -> Non
     assert hook.read_text() == "#!/bin/sh\necho mine\n"
     assert hook.stat().st_mode == mode
     assert hooks_path(run, tmp_path) == ""
-    assert "core.hooksPath" not in (tmp_path / "CLAUDE.md").read_text()
+    assert "core.hooksPath" not in (tmp_path / "AGENTS.md").read_text()
 
 
 # setup.py activate
@@ -322,6 +364,15 @@ def test_inspect_reports_differences_and_changes_nothing(
     assert snapshot(tmp_path) == before
 
 
+def test_inspect_finds_rules_that_only_claude_reads(project: Path, setup: Run) -> None:
+    (project / "AGENTS.md").rename(project / "CLAUDE.md")
+
+    report = report_lines(setup, project)
+
+    assert "MISSING uv rules in AGENTS.md" in report
+    assert "OK AGENTS.md imported in CLAUDE.md" in report
+
+
 def test_inspect_finds_rules_that_are_off(tmp_path: Path, setup: Run) -> None:
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "old"\nversion = "1"\n'
@@ -339,6 +390,39 @@ def test_inspect_finds_rules_that_are_off(tmp_path: Path, setup: Run) -> None:
     assert "MISSING  ty missing-type-argument rule" in report
     assert "OK       pytest in the dev group" in report
     assert "OK       pytest-cov in the dev group" in report
+
+
+@pytest.mark.parametrize(
+    ("files", "expected"),
+    [
+        (
+            {
+                "pyproject.toml": "[tool.uv]\npython-preference = 'only-managed'\n",
+                "uv.toml": "python-preference = 'system'\n",
+            },
+            {"MISSING .python-version", "MISSING Python managed by uv"},
+        ),
+        (
+            {
+                "../pyproject.toml": "[tool.uv]\npython-preference = 'only-managed'\n"
+                "[tool.uv.workspace]\nmembers = ['app']\n",
+                "../.python-version": "3.13\n",
+                "pyproject.toml": "[project]\nname = 'app'\n",
+            },
+            {"OK .python-version", "OK Python managed by uv"},
+        ),
+    ],
+    ids=["uv-toml-has-priority", "workspace-root"],
+)
+def test_inspect_finds_who_manages_python(
+    tmp_path: Path, setup: Run, files: dict[str, str], expected: set[str]
+) -> None:
+    app = tmp_path / "app"
+    app.mkdir()
+    for name, content in files.items():
+        (app / name).write_text(content)
+
+    assert expected <= set(report_lines(setup, app))
 
 
 def report_lines(setup: Run, project: Path) -> list[str]:
@@ -405,12 +489,12 @@ def test_inspect_has_no_recommendation_for_a_new_project(
             {
                 "pyproject.toml": "[tool.black]\n",
                 "requirements.in": "idna\n",
-                ".github/workflows/ci.yml": "run: pip install tox && tox\n",
+                ".github/workflows/ci.yml": "uses: actions/setup-python@v6\nrun: pip install tox && tox\n",
             },
             [
                 "SOURCE requirements: requirements.in",
                 "REVIEW black: [tool.black]",
-                "REVIEW .github/workflows/ci.yml uses: pip install, tox",
+                "REVIEW .github/workflows/ci.yml uses: actions/setup-python, pip install, tox",
             ],
         ),
     ],

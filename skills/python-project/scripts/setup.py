@@ -11,7 +11,7 @@ Run this script with uv:
     uv run --script setup.py activate DIR
 
 Dependencies: uv and git. The script uses only the Python standard library.
-Network: `new` downloads packages from PyPI, and can download Python.
+Network: `new` downloads packages from PyPI, and Python if uv did not install it before.
 
 Exit codes: 0 = complete, 1 = error, 2 = incorrect arguments,
 3 = a user decision is necessary and nothing changed, 4 = the Git hook is not active.
@@ -101,18 +101,24 @@ COMMAND_FILES = (
     "noxfile.py",
 )
 OLD_COMMANDS = re.compile(
-    r"\b(pip3? install|pip-compile|pip-sync|pipenv|poetry|virtualenv|setup\.py|"
-    + "|".join(OLD_TOOLS)
-    + r")\b"
+    r"\b(pip3? install|pip-compile|pip-sync|pipenv|poetry|pyenv|virtualenv|"
+    r"setup\.py|actions/setup-python|" + "|".join(OLD_TOOLS) + r")\b"
 )
+# Most agents read AGENTS.md. Claude Code always reads CLAUDE.md, which imports it.
+CLAUDE_IMPORT = "@AGENTS.md"
 RULE_FILES = (
     "AGENTS.md",
+    "CLAUDE.md",
+    "GEMINI.md",
     ".github/copilot-instructions.md",
     "ruff.toml",
     ".ruff.toml",
     "ty.toml",
 )
 TOOL_CONFIG = """
+[tool.uv]
+python-preference = "only-managed"
+
 [tool.ruff.lint]
 extend-select = ["ANN"]
 ignore = ["ANN401"]
@@ -215,7 +221,11 @@ def parent_project(target: Path) -> Path | None:
 
 
 def project_files(target: Path) -> Iterator[Path]:
-    """Yield the files of a project. Omit hidden directories and environments."""
+    """Yield the files of a project.
+
+    Omit hidden directories, environments, and agent skills. Some agents install
+    skills, such as this one, in a directory that is not hidden.
+    """
     for directory, subdirectories, files in os.walk(target):
         subdirectories[:] = sorted(
             name
@@ -223,6 +233,7 @@ def project_files(target: Path) -> Iterator[Path]:
             if not name.startswith(".")
             and name not in ("node_modules", "venv")
             and not Path(directory, name, "pyvenv.cfg").exists()
+            and not Path(directory, name, "SKILL.md").exists()
         )
         yield from (Path(directory, name) for name in sorted(files))
 
@@ -342,6 +353,16 @@ def write_if_missing(path: Path, content: str) -> None:
     path.write_text(content)
 
 
+def has_rules(path: Path) -> bool:
+    return path.is_file() and "uv run" in path.read_text(errors="replace")
+
+
+def claude_reads_rules(path: Path) -> bool:
+    return has_rules(path) or (
+        path.is_file() and CLAUDE_IMPORT in path.read_text(errors="replace")
+    )
+
+
 def add_ignored_files(gitignore: Path) -> None:
     """Add the necessary entries. `uv init` does not change a .gitignore that exists."""
     text = gitignore.read_text() if gitignore.exists() else ""
@@ -388,7 +409,8 @@ def new(args: argparse.Namespace) -> None:
     target.mkdir(parents=True, exist_ok=True)
     progress.touch()
     if not (target / "pyproject.toml").exists():
-        command = [uv, "init", "--no-workspace", "--lib" if args.lib else "--package"]
+        command = [uv, "init", "--managed-python", "--no-workspace"]
+        command += ["--lib" if args.lib else "--package"]
         command += ["--name", args.name] if args.name else []
         command += ["--python", args.python] if args.python else []
         run(*command, str(target))
@@ -402,12 +424,13 @@ def new(args: argparse.Namespace) -> None:
         with pyproject.open("a") as file:
             file.write(TOOL_CONFIG)
     add_ignored_files(target / ".gitignore")
-    rules = (TEMPLATES / "CLAUDE.md").read_text()
+    rules = (TEMPLATES / "AGENTS.md").read_text()
     if parents or hook_conflicts(target):
         # This rule would stop the hooks that the repository uses now.
         lines = rules.splitlines(keepends=True)
         rules = "".join(line for line in lines if "core.hooksPath" not in line)
-    write_if_missing(target / "CLAUDE.md", rules)
+    write_if_missing(target / "AGENTS.md", rules)
+    write_if_missing(target / "CLAUDE.md", f"{CLAUDE_IMPORT}\n")
 
     module = next(path.parent for path in (target / "src").glob("*/__init__.py"))
     if not any((target / "tests").glob("**/test_*.py")):
@@ -422,8 +445,12 @@ def new(args: argparse.Namespace) -> None:
     progress.unlink()
     print(f"Project: {target} (package: src/{module.name})")
     print("Checks: ruff, ty, and pytest pass")
-    print("\nObey these rules in this project (from CLAUDE.md):\n")
-    print((target / "CLAUDE.md").read_text().strip())
+    if not has_rules(target / "AGENTS.md"):
+        print("ACTION: add the rules below to AGENTS.md")
+    if not claude_reads_rules(target / "CLAUDE.md"):
+        print(f"ACTION: add this line to CLAUDE.md: {CLAUDE_IMPORT}")
+    print("\nObey these rules in this project:\n")
+    print(rules.strip())
     print()
     if parents:
         print("Git hook: not added, because the project is nested")
@@ -524,6 +551,26 @@ def old_commands(target: Path) -> dict[str, list[str]]:
     return found
 
 
+def python_checks(target: Path) -> dict[str, bool]:
+    """Return the checks of the Python version. uv reads a workspace from its root."""
+    root = parent_workspace(target) or target
+    # If uv.toml exists, uv ignores the [tool.uv] table.
+    config = root / "uv.toml"
+    pyproject = root / "pyproject.toml"
+    if config.is_file():
+        settings = read_toml(config)
+    elif pyproject.is_file():
+        settings = read_toml(pyproject).get("tool", {}).get("uv", {})
+    else:
+        settings = {}
+    return {
+        ".python-version": any(
+            (path / ".python-version").is_file() for path in (target, root)
+        ),
+        "Python managed by uv": settings.get("python-preference") == "only-managed",
+    }
+
+
 def inspect(target: Path) -> None:
     """Print the differences from the standard setup. Change nothing."""
     if not target.is_dir():
@@ -542,7 +589,6 @@ def inspect(target: Path) -> None:
     rules = {*lint.get("select", []), *lint.get("extend-select", [])}
     ignored = {*lint.get("ignore", []), *lint.get("extend-ignore", [])}
     ty_rules = tool.get("ty", {}).get("rules", {})
-    claude = target / "CLAUDE.md"
     files = list(project_files(target))
     root = git_root(target)
     nested = root is not None and root != target
@@ -550,6 +596,7 @@ def inspect(target: Path) -> None:
         "pyproject.toml": pyproject.is_file(),
         "[project] table": bool(project),
         "uv.lock": (target / "uv.lock").is_file(),
+        **python_checks(target),
         "pytest in the dev group": "pytest" in dev,
         "pytest-cov in the dev group": "pytest-cov" in dev,
         "ruff and ty not in the project": everywhere.isdisjoint(GLOBAL_TOOLS),
@@ -561,8 +608,8 @@ def inspect(target: Path) -> None:
             for path in files
             for pattern in ("test_*.py", "*_test.py")
         ),
-        "uv rules in CLAUDE.md": claude.is_file()
-        and "uv run" in claude.read_text(errors="replace"),
+        "uv rules in AGENTS.md": has_rules(target / "AGENTS.md"),
+        "AGENTS.md imported in CLAUDE.md": claude_reads_rules(target / "CLAUDE.md"),
     }
     if not nested:
         checks["Git hook active"] = root is not None and hook_is_active(root)

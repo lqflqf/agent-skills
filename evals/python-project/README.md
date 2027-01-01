@@ -77,7 +77,7 @@ python3 evals/python-project/run.py full
 - The trigger evals give the agent only tools that read files. This makes each run short, but the agent can behave differently with all tools.
 - The migration evals accept the changes in the first prompt, because a run has only one prompt. The `existing-project` eval examines if the agent waits for an answer.
 - The migration evals use a Poetry project and a `requirements.txt` project. They do not examine Pipenv or `setup.py`.
-- The evals do not test Claude Code. You can use the same prompts there and examine the results.
+- The evals do not test Claude Code or other agents. You can use the same prompts there and examine the results.
 
 ## Files
 

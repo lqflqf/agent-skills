@@ -1,8 +1,9 @@
 # Python project rules
 
-- Use `uv` for all Python work. Do not use `pip`, `venv`, or `poetry`.
+- Use `uv` for all Python work. Do not use `pip`, `venv`, `poetry`, or `pyenv`.
 - Add a package with `uv add <package>`. For a development package, use `uv add --dev <package>`.
 - Run code with `uv run <command>`.
+- uv installs Python. To change the version in `.python-version`, use `uv python pin <version>`.
 - Do not add `ruff` or `ty` to the project. They are global tools from `uv tool install`.
 - Write type hints for all function parameters and return values. This rule also applies to tests.
 - Write tests in `tests/` for new behavior.

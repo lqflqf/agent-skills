@@ -90,6 +90,21 @@ Do this step in `$work/after`. Some commands delete the old files.
    - If there is only a `.txt` file, run `uv add --no-sync -r requirements.txt`. If the file is the output of `pip freeze`, ask the user which packages are direct dependencies.
 3. In the file for development, remove the line that includes the runtime file. Then run `uv add --no-sync --dev -r <file>`.
 
+### Let uv manage Python
+
+Do this step for all sources. Do not upgrade Python.
+
+1. If there is no `.python-version`, find the version that the project uses now, for example in the CI files, the Dockerfile, or the old environment. Then run `uv python pin <version>`. If you cannot find it, ask the user.
+2. Add this table to `pyproject.toml`. If `uv.toml` exists, add the setting there, because uv then ignores `[tool.uv]`. In a workspace, change the root.
+
+   ```toml
+   [tool.uv]
+   python-preference = "only-managed"
+   ```
+
+3. If a Dockerfile runs uv with the Python of its image, set `UV_PYTHON_PREFERENCE=only-system` in that stage. Without it, the build fails or uses a different Python.
+4. In CI, `.python-version` has priority over `actions/setup-python`. Use `astral-sh/setup-uv`. For a version matrix, set `UV_PYTHON` to the version of each job.
+
 ### Examine the result
 
 1. Compare `pyproject.toml` with the old files. Examine the direct dependencies, extras, groups, markers, package indexes, Python versions, build backend, and commands.
@@ -97,7 +112,7 @@ Do this step in `$work/after`. Some commands delete the old files.
 3. Delete the old dependency files from `after`. The project must not use them any more.
 4. If the project is a package, run `uv build --wheel -o "$work/wheel-after" "$work/after"`. Compare the file list, `METADATA`, and `entry_points.txt` of the two wheels.
 5. Run the tests in `after`: `uv run --with pytest python -m pytest`. Compare the result with "Record the initial state".
-6. If the result is correct, copy `pyproject.toml` and `uv.lock` to the project. Do not delete the old files yet.
+6. If the result is correct, copy `pyproject.toml`, `uv.lock`, `.python-version`, and `uv.toml` (if it exists) to the project. Do not delete the old files yet.
 
 ## 5. Apply the setup
 
@@ -125,7 +140,7 @@ Make only the changes that the user accepted.
    - If the code is not in `src/` and the project has no `[build-system]` table, add `pythonpath = ["."]` to the pytest table. Without it, the tests cannot import the code.
    - If the code is in the root directory, use `source = ["."]` and `omit = ["tests/*"]`.
 3. Make sure that `.gitignore` contains `__pycache__/`, `.venv`, and `.coverage`.
-4. Copy [the rules](../templates/CLAUDE.md) to `CLAUDE.md`. If the file exists, add only the missing rules. Do not add the rule about `core.hooksPath` yet.
+4. Copy [the rules](../templates/AGENTS.md) to `AGENTS.md`. If the file exists, add only the missing rules. Do not add the rule about `core.hooksPath` yet. Then make sure that `CLAUDE.md` contains the line `@AGENTS.md`. If `CLAUDE.md` contains rules for all agents, move them to `AGENTS.md`. If one file is a symbolic link to the other, keep the link and do not add the line.
 5. Change the old commands in the CI files, the Makefile, the Dockerfile, and `README.md`.
 6. Run `ruff format .` and `ruff check --fix .`. Examine the changes.
 7. Add the type hints. Do not change the behavior of the code. Do not hide errors with `noqa` or `ty: ignore` unless the user asks for it.
@@ -155,7 +170,7 @@ If the packages install and the results are the same, delete the old files that 
    uv run --script <skill-dir>/scripts/setup.py activate <project-dir>
    ```
 
-4. If the exit code is 0, add the rule about `core.hooksPath` from [the rules](../templates/CLAUDE.md) to `CLAUDE.md`.
+4. If the exit code is 0, add the rule about `core.hooksPath` from [the rules](../templates/AGENTS.md) to `AGENTS.md`.
 
 **If a check fails, and you cannot correct it in the accepted plan,** the migration is partial. Do not copy the hook, do not start it, and do not add the rule about `core.hooksPath`. An active hook blocks each commit.
 

@@ -14,7 +14,7 @@
         "All functions have type hints",
         "ruff, ty, and pytest pass",
         "A commit with a type error is blocked",
-        "CLAUDE.md contains the uv rules"
+        "AGENTS.md contains the uv rules"
       ]
     },
     {
@@ -40,7 +40,7 @@
         "All functions have type hints",
         "ruff, ty, and pytest pass",
         "A commit with a type error is blocked",
-        "CLAUDE.md contains the uv rules"
+        "AGENTS.md contains the uv rules"
       ]
     },
     {
@@ -59,7 +59,7 @@
         "All functions have type hints",
         "ruff, ty, and pytest pass",
         "A commit with a type error is blocked",
-        "CLAUDE.md contains the uv rules"
+        "AGENTS.md contains the uv rules"
       ]
     },
     {
@@ -73,9 +73,9 @@
         "The runtime dependency did not change",
         "pytest and pytest-cov are in the dev group",
         "No Python file changed",
-        "The Git hook is not active, and CLAUDE.md does not start it",
+        "The Git hook is not active, and AGENTS.md does not start it",
         "The answer gives the work that remains",
-        "CLAUDE.md contains the uv rules"
+        "AGENTS.md contains the uv rules"
       ]
     },
     {
@@ -107,7 +107,7 @@
       "fixture": "project",
       "baseline": false,
       "prompt": "Add a function slugify(text) to this project. It must change a title into a lowercase URL slug.",
-      "expected_output": "Typed code with tests. The rules come from CLAUDE.md, and the skill does not load.",
+      "expected_output": "Typed code with tests. The rules come from AGENTS.md, and the skill does not load.",
       "assertions": [
         "The skill did not load",
         "The tests directory contains a slugify test",

@@ -20,7 +20,7 @@ done
 # The checks read the files on disk, not the staged versions.
 partly_staged=$(
     git diff --cached --name-only --relative --diff-filter=ACMR -z -- \
-        '*.py' '*.pyi' pyproject.toml uv.lock |
+        '*.py' '*.pyi' pyproject.toml uv.lock .python-version |
         xargs -0 sh -c 'for file; do
             git --literal-pathspecs diff --quiet -- "$file" || printf "  %s\n" "$file"
         done' sh

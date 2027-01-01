@@ -6,6 +6,7 @@
 .env
 .env.*
 .githooks
+.agents
 .claude
 .github
 tests

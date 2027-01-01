@@ -34,6 +34,32 @@ If Docker is not available, tell the user that you did not test the image.
 - **If a package needs a system library at runtime,** install only that library in the last stage.
 - **Do not copy secrets into the image.** Give secrets to the container when it starts.
 
+- **Keep `UV_PYTHON_PREFERENCE=only-system` in the builder.** The project permits only a Python that uv installs, but this image already contains Python.
+
+## Free-threaded Python
+
+Use this section only if `.python-version` contains `t` or `+freethreaded`, for example `3.14t`. The official Python and uv images have no free-threaded version, so uv must install Python in the image. Change the Dockerfile:
+
+1. Set `PYTHON_IMAGE` to `debian:trixie-slim`.
+2. In the builder `ENV`, replace `UV_PYTHON_DOWNLOADS` and `UV_PYTHON_PREFERENCE` with `UV_PYTHON_INSTALL_DIR=/python`.
+3. In the builder, add these lines after `WORKDIR /app`:
+
+   ```dockerfile
+   COPY .python-version ./
+   RUN uv python install
+   ```
+
+4. In the last stage, add these lines before the other `COPY` line. Without the certificates, HTTPS requests fail.
+
+   ```dockerfile
+   RUN apt-get update \
+       && apt-get install -y --no-install-recommends ca-certificates \
+       && rm -rf /var/lib/apt/lists/*
+   COPY --from=builder /python /python
+   ```
+
+Start the container with `python -c "import sys; print(sys._is_gil_enabled())"`, and import the dependencies in the same command. If the result is `True`, a package does not support free-threading and started the GIL again. Tell the user.
+
 ## Projects without a package
 
 A project without a `[build-system]` table is not installed in `.venv`. The last stage then does not contain the application code.
@@ -48,7 +74,7 @@ Recommend that the user adds a build system. If the user does not agree, change 
 
 | Symptom | Solution |
 |---|---|
-| uv finds no Python interpreter in the builder | The version in `.python-version` and the version of `PYTHON_IMAGE` are different. Use the same version. |
+| uv finds no Python interpreter in the builder | The version in `.python-version` and the version of `PYTHON_IMAGE` are different, or `UV_PYTHON_PREFERENCE=only-system` is missing. |
 | The build cannot find `README.md` or a license file | `.dockerignore` excludes a file that `pyproject.toml` uses. Remove that line. |
 | `uv sync --locked` fails | `uv.lock` is out of date. Run `uv lock`, and then build again. |
 | A shared library (`.so`) is missing when the container starts | Install the runtime library in the last stage. |

@@ -1,6 +1,6 @@
 # python-project
 
-This skill gives each Python project the same setup. It creates new projects, and it migrates existing projects. You do not write the instructions again for each project. The skill operates with GitHub Copilot CLI and Claude Code.
+This skill gives each Python project the same setup. It creates new projects, and it migrates existing projects. You do not write the instructions again for each project. The skill operates with each agent that `gh skill` supports. This file gives the steps for GitHub Copilot CLI and Claude Code, and [a short procedure for other agents](#use-the-skill-with-other-agents).
 
 ## What the skill does
 
@@ -12,20 +12,20 @@ This skill gives each Python project the same setup. It creates new projects, an
 
 A new project contains these items:
 
-- **uv** manages the packages and runs the code.
+- **uv** installs Python, manages the packages, and runs the code. The project does not use the Python of your system.
 - **pytest** and **pytest-cov** are in the `dev` group.
 - **ruff** and **ty** are global tools. They are not in the project.
 - **A Git pre-commit hook** runs ruff, ty, and pytest before each commit.
-- **`CLAUDE.md`** contains the rules for daily work. The two agents read this file in each session.
+- **`AGENTS.md`** contains the rules for daily work. Most agents read this file in each session. `CLAUDE.md` imports it for Claude Code.
 
 ## Requirements
 
 - Linux or macOS
 - Git
 - GitHub CLI 2.90.0 or later
-- GitHub Copilot CLI or Claude Code
+- GitHub Copilot CLI, Claude Code, or a different agent that `gh skill` supports
 
-The agent installs uv, ruff, and ty if they are missing.
+The agent installs uv, ruff, and ty if they are missing. uv installs Python.
 
 ## Use the skill with GitHub Copilot CLI
 
@@ -83,7 +83,24 @@ To make sure that the skill is installed, enter `/skills list`.
 
 Claude Code loads the skill automatically. To load the skill yourself, start the prompt with `/python-project`.
 
-The automatic tests of this skill use Copilot CLI only. They do not use Claude Code.
+## Use the skill with other agents
+
+1. Find the name of your agent in the output of `gh skill install --help`, for example `codex`, `cursor`, or `gemini-cli`.
+2. Install the skill:
+
+   ```bash
+   gh skill install lqflqf/agent-skills python-project --scope user --agent <agent>
+   ```
+
+3. Start the agent in an empty directory, and tell it what you want. If it does not load the skill, tell it to use the `python-project` skill.
+
+**Make sure that your agent reads `AGENTS.md`.** If it does not, it does not know the rules in daily work. For example, Gemini CLI needs this setting in `.gemini/settings.json`:
+
+```json
+{"context": {"fileName": ["AGENTS.md", "GEMINI.md"]}}
+```
+
+The automatic tests of this skill use Copilot CLI only. They do not use Claude Code or other agents.
 
 ## Examples of prompts
 
@@ -93,9 +110,10 @@ The automatic tests of this skill use Copilot CLI only. They do not use Claude C
 | New library | `Create a Python library that parses ISO 8601 durations.` |
 | Migration | `Migrate this project from Poetry to my standard Python setup.` |
 | Migration | `Apply my standard Python setup to this project.` |
+| Free-threaded Python | `Create a Python project that uses free-threaded Python 3.14.` |
 | Docker | `Add a Dockerfile to this project.` |
 
-For daily work, such as a new function or a new package, the skill is not necessary. The agent obeys the rules in `CLAUDE.md`.
+For daily work, such as a new function or a new package, the skill is not necessary. The agent obeys the rules in `AGENTS.md`.
 
 ## Migrate an existing project
 
@@ -139,7 +157,7 @@ Git does not copy the hook setting to a clone. Do these steps one time in each c
 
 ## Update or remove the skill
 
-To update the skill for the two agents:
+To update the skill for all your agents:
 
 ```bash
 gh skill update python-project
@@ -159,11 +177,13 @@ To remove the skill from Claude Code, remove its directory:
 rm -r ~/.claude/skills/python-project
 ```
 
+For a different agent, remove the `python-project` directory from the skills directory of that agent.
+
 ## Troubleshooting
 
 | Problem | Solution |
 |---|---|
-| The agent does not load the skill. | Start the prompt with `/python-project`. |
+| The agent does not load the skill. | Start the prompt with `/python-project`, or tell the agent to use the `python-project` skill. |
 | A commit is blocked. | Read the lines that start with `pre-commit:`. Correct the problem, and commit again. |
 | The hook reports staged and unstaged changes. | Stage all the changes in the file, or stash the unstaged changes. |
 | The hook reports that `uv.lock` is out of date. | Run `uv lock`. Then stage `uv.lock`. |
