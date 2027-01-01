@@ -58,6 +58,32 @@ Copilot CLI loads the skill automatically. To load the skill yourself, start the
 
 To make sure that the skill is installed, enter `/skills list`.
 
+### Add the ty language server (optional)
+
+The skill installs ty, but it does not set up a language server. With the ty language server, Copilot CLI can find definitions and references, and rename symbols. Do these steps one time for all your projects:
+
+1. Add the `python` server to `~/.copilot/lsp-config.json`. If the file already exists, add only the `python` entry to `lspServers`:
+
+   ```json
+   {
+     "lspServers": {
+       "python": {
+         "command": "uvx",
+         "args": ["--quiet", "ty", "server"],
+         "fileExtensions": {
+           ".py": "python",
+           ".pyi": "python"
+         }
+       }
+     }
+   }
+   ```
+
+2. If Copilot CLI is already open, enter `/lsp reload`.
+3. To make sure that the server starts, enter `/lsp test python`.
+
+`uvx` uses the ty that `uv tool install` installed. The server reads the ty rules in `pyproject.toml` and the packages in `.venv`, thus it reports the same errors as `ty check`.
+
 ## Use the skill with Claude Code
 
 1. Install the skill for all your projects:
