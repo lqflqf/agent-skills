@@ -15,7 +15,7 @@ A new project contains these items:
 - **uv** installs Python, manages the packages, and runs the code. The project does not use the Python of your system.
 - **pytest** and **pytest-cov** are in the `dev` group.
 - **ruff** and **ty** are global tools. They are not in the project.
-- **A Git pre-commit hook** runs ruff, ty, and pytest before each commit.
+- **A Git pre-commit hook** runs ruff, ty, and pytest before each commit. A project inside a different repository or Python project does not get this hook.
 - **`AGENTS.md`** contains the rules for daily work. Most agents read this file in each session. `CLAUDE.md` imports it for Claude Code.
 
 ## Requirements
@@ -92,7 +92,7 @@ The skill installs ty, but it does not set up a language server. With the ty lan
    gh skill install lqflqf/agent-skills python-project --scope user --agent claude-code
    ```
 
-   This step is necessary even if you installed the skill for Copilot CLI. Each agent uses its own directory.
+   This step is necessary even if you installed the skill for Copilot CLI. Claude Code uses its own directory.
 
 2. Go to an empty directory, and start a new Claude Code session:
 
@@ -146,11 +146,13 @@ For daily work, such as a new function or a new package, the skill is not necess
 The agent can migrate projects that use pip, `requirements.txt`, Poetry, Pipenv, or `setup.py`. For other tools, such as PDM or conda, the agent writes a plan for your project.
 
 1. Go to the project directory, and start the agent.
-2. Enter a prompt that contains the word "migrate". See "Examples of prompts".
+2. Enter one of the migration prompts in "Examples of prompts".
 3. Read the plan. It gives the changes, the conflicts, the old tools, and the files that the agent will delete.
 4. Accept the plan, or tell the agent what to change.
 
-The agent keeps the directory layout, the build backend, the Python versions, and the package versions, unless you accept a change. It converts a copy of the project, and it deletes the old files only after all the results are correct.
+The agent keeps the directory layout, the build backend, the Python versions, and the package versions, unless you accept a change. It converts a copy of the project. It deletes the old files only after the packages install and the tests give the same results as before.
+
+The agent also makes a backup in a temporary directory, and tells you the path. To keep the backup, copy it to a different directory, because your computer can delete temporary files.
 
 **A migration can be partial.** If old code does not pass all the checks, the agent does not start the Git hook, because the hook would block each commit. The agent tells you what work remains. To continue later, enter the same prompt again.
 
@@ -158,22 +160,23 @@ The skill does not migrate a project to a different framework, database, or Pyth
 
 ## After you clone a project
 
-If the migration of the project is partial, do not do these steps.
+Git does not copy the hook setting to a clone. Do these steps one time in each clone, but only if `AGENTS.md` contains the rule about `core.hooksPath`. If it does not, the project does not use this hook, for example because its migration is partial.
 
-Git does not copy the hook setting to a clone. Do these steps one time in each clone:
-
-1. Install the global tools if they are missing:
+1. Install uv and the global tools if they are missing:
 
    ```bash
+   curl -LsSf https://astral.sh/uv/install.sh | sh
    uv tool install ruff
    uv tool install ty
    ```
 
-2. Make sure that no other hook directory is set. This command must print no value:
+2. Make sure that no other hook directory is set:
 
    ```bash
    git config core.hooksPath
    ```
+
+   If the command prints no value, continue. If it prints `.githooks`, the hook is already active. If it prints a different value, stop, because the next step would turn off the hooks in that directory.
 
 3. Start the hook:
 
@@ -190,6 +193,10 @@ gh skill update python-project
 ```
 
 An update does not change the projects that you created before.
+
+**You can remove the skill after the setup or a full migration.** The projects do not use it. Do not remove uv, ruff, or ty, because the Git hook uses them. If a migration is partial, keep the skill until the migration is complete.
+
+Install the skill again to create or migrate a different project, or to add a Dockerfile.
 
 To remove the skill from Copilot CLI:
 
@@ -214,7 +221,7 @@ For a different agent, remove the `python-project` directory from the skills dir
 | The hook reports staged and unstaged changes. | Stage all the changes in the file, or stash the unstaged changes. |
 | The hook reports that `uv.lock` is out of date. | Run `uv lock`. Then stage `uv.lock`. |
 | The hook does not run. | Do the steps in "After you clone a project". |
-| The hook is not active after a migration. | The migration is partial, or other hooks exist. Ask the agent which checks fail. |
+| The hook is not active after a migration. | The migration is partial, other hooks exist, or the project is inside a different repository. Ask the agent for the cause. |
 | The setup does not start the hook, because other hooks exist. | Ask the agent to recommend a solution. The skill does not replace your hooks. |
 
 ## License
