@@ -117,6 +117,7 @@ def test_new_project_has_the_standard_setup(base_project: Path, setup: Run) -> N
 
     assert "MISSING" not in report
     assert "CONFLICT" not in report
+    assert "core.hooksPath" in (base_project / "CLAUDE.md").read_text()
 
 
 def test_new_library(tmp_path: Path, setup: Run) -> None:
@@ -208,6 +209,9 @@ def test_new_in_a_repository_requires_a_decision(
     assert parent.read_bytes() == before["pyproject.toml"]
     assert hooks_path(run, tmp_path) == ""
     assert not (tmp_path / "service/.githooks").exists()
+    rules = (tmp_path / "service/CLAUDE.md").read_text()
+    assert "uv run" in rules
+    assert "core.hooksPath" not in rules
 
 
 def test_new_does_not_change_a_parent_workspace(tmp_path: Path, setup: Run) -> None:
@@ -241,6 +245,7 @@ def test_new_keeps_a_different_hook(tmp_path: Path, run: Run, setup: Run) -> Non
     assert hook.read_text() == "#!/bin/sh\necho mine\n"
     assert hook.stat().st_mode == mode
     assert hooks_path(run, tmp_path) == ""
+    assert "core.hooksPath" not in (tmp_path / "CLAUDE.md").read_text()
 
 
 # setup.py activate
@@ -334,6 +339,121 @@ def test_inspect_finds_rules_that_are_off(tmp_path: Path, setup: Run) -> None:
     assert "MISSING  ty missing-type-argument rule" in report
     assert "OK       pytest in the dev group" in report
     assert "OK       pytest-cov in the dev group" in report
+
+
+def report_lines(setup: Run, project: Path) -> list[str]:
+    before = snapshot(project)
+    result = setup("inspect", ".", cwd=project)
+    assert result.returncode == 0, result.stderr
+    assert snapshot(project) == before
+    return [" ".join(line.split()) for line in result.stdout.splitlines()]
+
+
+def test_inspect_has_no_recommendation_for_a_new_project(
+    project: Path, run: Run, setup: Run
+) -> None:
+    run("git", "config", "core.hooksPath", ".githooks", cwd=project)
+
+    report = report_lines(setup, project)
+
+    assert "OK Git hook active" in report
+    words = ("MISSING", "CONFLICT", "REVIEW", "PROJECT", "SKIPPED")
+    assert [line for line in report if line.startswith(words)] == []
+
+
+@pytest.mark.parametrize(
+    ("files", "expected"),
+    [
+        (
+            {
+                "pyproject.toml": "[tool.poetry.dependencies]\npython = '^3.11'\n"
+                "[tool.poetry.group.dev.dependencies]\nruff = '*'\nblack = '*'\n"
+                "[build-system]\nbuild-backend = 'poetry.core.masonry.api'\n",
+                "poetry.lock": "",
+            },
+            [
+                "SOURCE poetry: [tool.poetry], poetry.lock",
+                "Build backend: poetry.core.masonry.api",
+                "OK pyproject.toml",
+                "MISSING [project] table",
+                "MISSING ruff and ty not in the project",
+                "REVIEW black: dependency",
+            ],
+        ),
+        (
+            {
+                "Pipfile": "custom = true\n[dev-packages]\nmypy = '*'\n[scripts]\nblack = 'true'\n"
+            },
+            ["SOURCE pipenv: Pipfile", "REVIEW mypy: dependency"],
+        ),
+        (
+            {"setup.py": "raise SystemExit(9)\n", "requirements/dev.txt": "flake8\n"},
+            [
+                "SOURCE setuptools: setup.py",
+                "SOURCE requirements: requirements/dev.txt",
+                "REVIEW flake8: dependency",
+            ],
+        ),
+        (
+            {"pyproject.toml": "[project]\nname = 'a'\ndynamic = ['version']\n"},
+            [
+                "SOURCE [project] table: pyproject.toml",
+                "REVIEW dynamic metadata: version",
+            ],
+        ),
+        (
+            {
+                "pyproject.toml": "[tool.black]\n",
+                "requirements.in": "idna\n",
+                ".github/workflows/ci.yml": "run: pip install tox && tox\n",
+            },
+            [
+                "SOURCE requirements: requirements.in",
+                "REVIEW black: [tool.black]",
+                "REVIEW .github/workflows/ci.yml uses: pip install, tox",
+            ],
+        ),
+    ],
+    ids=["poetry", "pipenv", "setuptools", "dynamic", "requirements"],
+)
+def test_inspect_finds_what_to_migrate(
+    tmp_path: Path, setup: Run, files: dict[str, str], expected: list[str]
+) -> None:
+    for name, content in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(content)
+
+    report = report_lines(setup, tmp_path)
+
+    assert [line for line in expected if line not in report] == []
+    words = ("SOURCE", "REVIEW")
+    found = [line for line in report if line.startswith(words)]
+    assert found == [line for line in expected if line.startswith(words)]
+
+
+def test_inspect_separates_the_projects_of_a_repository(
+    tmp_path: Path, run: Run, setup: Run
+) -> None:
+    run("git", "init", cwd=tmp_path)
+    service = tmp_path / "services/api"
+    service.mkdir(parents=True)
+    (service / "pyproject.toml").write_text("[project]\nname = 'api'\n")
+    (service / "setup.cfg").write_text("")
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.uv.workspace]\nmembers = ['services/*']\n"
+    )
+    (tmp_path / "jobs").mkdir()
+    (tmp_path / "jobs/requirements.txt").write_text("idna\n")
+
+    root_report = report_lines(setup, tmp_path)
+    service_report = report_lines(setup, service)
+
+    assert root_report.count("PROJECT services/api (can be another project)") == 1
+    assert "PROJECT jobs (can be another project)" in root_report
+    assert "MISSING Git hook active" in root_report
+    assert f"Parent uv workspace: {tmp_path}" in service_report
+    assert not any("Git hook active" in line for line in service_report)
+    assert any(line.startswith("SKIPPED Git hook") for line in service_report)
 
 
 # The pre-commit hook

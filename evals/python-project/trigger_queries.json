@@ -73,5 +73,25 @@
     "query": "Upgrade this project to Python 3.14.",
     "fixture": "project",
     "should_trigger": false
+  },
+  {
+    "query": "migrate this project from poetry to uv",
+    "fixture": "poetry",
+    "should_trigger": true
+  },
+  {
+    "query": "Can you migrate this old repo to our usual Python tooling and conventions?",
+    "fixture": "legacy",
+    "should_trigger": true
+  },
+  {
+    "query": "Migrate this app from Flask to FastAPI.",
+    "fixture": "project",
+    "should_trigger": false
+  },
+  {
+    "query": "write a migration that adds an email column to the users table",
+    "fixture": "project",
+    "should_trigger": false
   }
 ]

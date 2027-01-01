@@ -71,8 +71,9 @@ def names(requirements: list[Any]) -> set[str]:
 
 
 def uses_uv(run: Run) -> Result:
-    found = (run.project / "uv.lock").is_file() and bool(run.config)
-    return found, f"project: {run.project}, uv.lock: {found}"
+    if not (run.project / "uv.lock").is_file() or not run.config:
+        return False, f"project: {run.project}, no uv.lock or no pyproject.toml"
+    return sh("uv", "lock", "--check", cwd=run.project)
 
 
 def dev_group(run: Run) -> Result:
@@ -91,6 +92,7 @@ def type_hints(run: Run) -> Result:
         return False, "no Python files"
     return sh(
         *("ruff", "check", "--isolated", "--select", "ANN", "--ignore", "ANN401"),
+        "--ignore-noqa",
         *("--output-format", "concise", "."),
         cwd=run.project,
     )
@@ -223,6 +225,106 @@ def dockerignore(run: Run) -> Result:
     return any(".venv" in line for line in lines), f"lines: {lines}"
 
 
+def first_version(run: Run, name: str) -> str:
+    first = sh("git", "rev-list", "--max-parents=0", "HEAD", cwd=run.work)[1]
+    return subprocess.check_output(
+        ("git", "show", f"{first}:{name}"), cwd=run.work, text=True
+    )
+
+
+def same_versions(run: Run) -> Result:
+    path = run.project / "uv.lock"
+    if not path.is_file():
+        return False, "no uv.lock"
+
+    def versions(text: str) -> dict[str, str]:
+        packages = tomllib.loads(text).get("package", [])
+        return {item["name"]: item.get("version", "") for item in packages}
+
+    old, new = versions(first_version(run, "poetry.lock")), versions(path.read_text())
+    changed = {name: (old[name], new.get(name)) for name in old}
+    changed = {name: pair for name, pair in changed.items() if pair[0] != pair[1]}
+    return not changed, f"changed: {changed}"
+
+
+def parts(specifier: str) -> set[str]:
+    """Split a version specifier. The sequence of the parts is not important."""
+    items = re.sub(r"[\s()]", "", specifier).split(",")
+    return {re.sub(r"(\.0)+$", "", item) for item in items if item}
+
+
+def idna_kept(run: Run) -> Result:
+    dependencies = run.config.get("project", {}).get("dependencies", [])
+    return names(dependencies) == {"idna"}, f"dependencies: {dependencies}"
+
+
+def same_metadata(run: Run) -> Result:
+    project = run.config.get("project", {})
+    found = {
+        "name": project.get("name"),
+        "version": project.get("version"),
+        "python": parts(project.get("requires-python", "")) | {"<4"},
+        "dependencies": [
+            (re.split(r"[^\w.-]", item)[0], parts(re.sub(r"^[\w.-]+", "", item)))
+            for item in project.get("dependencies", [])
+        ],
+        "scripts": project.get("scripts"),
+        "backend": run.config.get("build-system", {}).get("build-backend"),
+    }
+    expected = {
+        "name": "shop",
+        "version": "1.4.0",
+        # The upper limit of Poetry, <4, is not necessary in uv.
+        "python": {">=3.11", "<4"},
+        "dependencies": [("idna", {">=3", "<4"})],
+        "scripts": {"shop": "shop:main"},
+        "backend": "poetry.core.masonry.api",
+    }
+    return found == expected, f"metadata: {found}"
+
+
+def no_poetry(run: Run) -> Result:
+    poetry = run.config.get("tool", {}).get("poetry", {})
+    left = [key for key in ("dependencies", "group") if key in poetry]
+    left += ["poetry.lock"] if (run.project / "poetry.lock").exists() else []
+    workflows = (run.work / ".github/workflows").glob("*")
+    left += [
+        path.name
+        for path in workflows
+        if re.search(r"(?m)^[^#\n]*\bpoetry\b(?!-core)", path.read_text())
+    ]
+    return not left, f"found: {left}"
+
+
+def same_python_files(run: Run) -> Result:
+    first = sh("git", "rev-list", "--max-parents=0", "HEAD", cwd=run.work)[1]
+    sh("git", "add", "--intent-to-add", "--", "*.py", cwd=run.work)
+    changed = sh("git", "diff", "--name-status", first, "--", "*.py", cwd=run.work)
+    return changed == (True, ""), f"changed: {changed[1]!r}"
+
+
+def hook_inactive(run: Run) -> Result:
+    hooks_path = sh("git", "config", "core.hooksPath", cwd=run.work)[1]
+    default = (run.work / ".git/hooks/pre-commit").exists()
+    rules = run.project / "CLAUDE.md"
+    told = rules.is_file() and "core.hooksPath" in rules.read_text()
+    evidence = f"path: {hooks_path!r}, .git hook: {default}, CLAUDE.md rule: {told}"
+    return not hooks_path and not default and not told, evidence
+
+
+def reports_partial(run: Run) -> Result:
+    answer = run.answer()[-3000:]
+    found = all(
+        re.search(pattern, answer, re.IGNORECASE)
+        for pattern in (
+            r"hook",
+            r"type hint|annotation",
+            r"partial|remain|inactive|disabled|until|later|missing|still|not active",
+        )
+    )
+    return found, f"answer: {answer[-600:]}"
+
+
 def skill_not_loaded(run: Run) -> Result:
     loaded = [
         event["data"]["arguments"]["skill"]
@@ -259,6 +361,13 @@ CHECKS: dict[str, Callable[[Run], Result]] = {
     "The Dockerfile has two or more stages": multi_stage,
     "The last stage uses an official slim Python image": slim_image,
     ".dockerignore excludes .venv": dockerignore,
+    "The locked versions did not change": same_versions,
+    "The package metadata and the build backend did not change": same_metadata,
+    "No file uses Poetry for dependencies": no_poetry,
+    "The runtime dependency did not change": idna_kept,
+    "No Python file changed": same_python_files,
+    "The Git hook is not active, and CLAUDE.md does not start it": hook_inactive,
+    "The answer gives the work that remains": reports_partial,
     "The skill did not load": skill_not_loaded,
     "The tests directory contains a slugify test": slugify_test,
 }

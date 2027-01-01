@@ -27,6 +27,8 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from collections.abc import Iterator
+from itertools import islice
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -58,6 +60,50 @@ HOOK_FRAMEWORK_FILES = (
     ".lefthook.yml",
     ".lefthook.yaml",
     ".overcommit.yml",
+)
+REQUIREMENTS = (
+    "requirements*.in",
+    "requirements*.txt",
+    "requirements/*.in",
+    "requirements/*.txt",
+)
+# Each source of dependencies, its table in pyproject.toml, and its files.
+SOURCES = (
+    ("uv", "uv", ("uv.lock",)),
+    ("poetry", "poetry", ("poetry.lock",)),
+    ("pdm", "pdm", ("pdm.lock",)),
+    ("pipenv", "", ("Pipfile", "Pipfile.lock")),
+    ("setuptools", "setuptools", ("setup.py", "setup.cfg")),
+    ("requirements", "", REQUIREMENTS),
+    ("conda", "", ("environment.yml", "environment.yaml")),
+)
+# Each tool that the setup can replace, and its configuration files.
+OLD_TOOLS = {
+    "autopep8": (),
+    "black": (),
+    "flake8": (".flake8",),
+    "isort": (".isort.cfg",),
+    "mypy": ("mypy.ini", ".mypy.ini"),
+    "nox": ("noxfile.py",),
+    "pylint": (".pylintrc", "pylintrc"),
+    "pyright": ("pyrightconfig.json",),
+    "tox": ("tox.ini",),
+    "yapf": (".style.yapf",),
+}
+COMMAND_FILES = (
+    ".github/workflows/*.yml",
+    ".github/workflows/*.yaml",
+    ".gitlab-ci.yml",
+    "Dockerfile*",
+    "Makefile",
+    "justfile",
+    "tox.ini",
+    "noxfile.py",
+)
+OLD_COMMANDS = re.compile(
+    r"\b(pip3? install|pip-compile|pip-sync|pipenv|poetry|virtualenv|setup\.py|"
+    + "|".join(OLD_TOOLS)
+    + r")\b"
 )
 RULE_FILES = (
     "AGENTS.md",
@@ -168,24 +214,28 @@ def parent_project(target: Path) -> Path | None:
     return next((p for p in target.parents if (p / "pyproject.toml").is_file()), None)
 
 
+def project_files(target: Path) -> Iterator[Path]:
+    """Yield the files of a project. Omit hidden directories and environments."""
+    for directory, subdirectories, files in os.walk(target):
+        subdirectories[:] = sorted(
+            name
+            for name in subdirectories
+            if not name.startswith(".")
+            and name not in ("node_modules", "venv")
+            and not Path(directory, name, "pyvenv.cfg").exists()
+        )
+        yield from (Path(directory, name) for name in sorted(files))
+
+
 def python_signs(target: Path) -> list[str]:
     """Return the files that show that target already contains a Python project."""
     if not target.is_dir():
         return []
     signs = [name for name in PROJECT_FILES if (target / name).exists()]
-    signs += [path.name for path in sorted(target.glob("requirements*.txt"))]
-    for directory, subdirectories, files in os.walk(target):
-        subdirectories[:] = sorted(
-            name
-            for name in subdirectories
-            if not name.startswith(".") and name not in ("node_modules", "venv")
-        )
-        found = [
-            Path(directory, name) for name in sorted(files) if name.endswith(".py")
-        ]
-        signs += [str(path.relative_to(target)) for path in found]
-        if len(signs) > 5:
-            break
+    for pattern in ("requirements*.in", "requirements*.txt"):
+        signs += [path.name for path in sorted(target.glob(pattern))]
+    code = (path for path in project_files(target) if path.suffix == ".py")
+    signs += [str(path.relative_to(target)) for path in islice(code, 5)]
     return list(dict.fromkeys(signs))[:5]
 
 
@@ -310,7 +360,7 @@ def new(args: argparse.Namespace) -> None:
     if signs and not progress.exists():
         stop(
             f"DECISION: {target} already contains Python files: {', '.join(signs)}\n"
-            "Nothing changed. Use the procedure for existing projects.",
+            "Nothing changed. Use the migration procedure.",
             3,
         )
     if workspace := parent_workspace(target):
@@ -352,7 +402,12 @@ def new(args: argparse.Namespace) -> None:
         with pyproject.open("a") as file:
             file.write(TOOL_CONFIG)
     add_ignored_files(target / ".gitignore")
-    write_if_missing(target / "CLAUDE.md", (TEMPLATES / "CLAUDE.md").read_text())
+    rules = (TEMPLATES / "CLAUDE.md").read_text()
+    if parents or hook_conflicts(target):
+        # This rule would stop the hooks that the repository uses now.
+        lines = rules.splitlines(keepends=True)
+        rules = "".join(line for line in lines if "core.hooksPath" not in line)
+    write_if_missing(target / "CLAUDE.md", rules)
 
     module = next(path.parent for path in (target / "src").glob("*/__init__.py"))
     if not any((target / "tests").glob("**/test_*.py")):
@@ -397,6 +452,78 @@ def group_names(groups: dict[str, Any], name: str, seen: frozenset[str]) -> set[
     return packages
 
 
+def dependency_sources(target: Path, data: dict[str, Any]) -> dict[str, list[str]]:
+    """Return the evidence of each tool that can define the dependencies."""
+    tool = data.get("tool", {})
+    sources = {"[project] table": ["pyproject.toml"]} if "project" in data else {}
+    for name, table, patterns in SOURCES:
+        evidence = [f"[tool.{table}]"] if table in tool else []
+        for pattern in patterns:
+            evidence += [
+                str(path.relative_to(target))
+                for path in sorted(target.glob(pattern))
+                if path.is_file()
+            ]
+        if evidence:
+            sources[name] = evidence
+    return sources
+
+
+def as_table(value: object) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def old_dependencies(target: Path, data: dict[str, Any]) -> set[str]:
+    """Return the packages in the files of other tools. Do not run setup.py."""
+    poetry = data.get("tool", {}).get("poetry", {})
+    tables = [poetry.get("dependencies"), poetry.get("dev-dependencies")]
+    tables += [
+        group.get("dependencies")
+        for group in as_table(poetry.get("group")).values()
+        if isinstance(group, dict)
+    ]
+    pipfile = target / "Pipfile"
+    if pipfile.is_file():
+        tables += [
+            table
+            for name, table in read_toml(pipfile).items()
+            if name not in ("source", "requires", "scripts", "pipenv")
+        ]
+    packages = {dependency_name(name) for table in tables for name in as_table(table)}
+    for pattern in REQUIREMENTS:
+        for path in target.glob(pattern):
+            if path.is_file():
+                lines = path.read_text(errors="replace").splitlines()
+                packages |= dependency_names([line.strip() for line in lines])
+    return packages
+
+
+def old_tools(
+    target: Path, data: dict[str, Any], packages: set[str]
+) -> dict[str, list[str]]:
+    """Return the evidence of each tool that the setup can replace."""
+    found = {}
+    for name, files in OLD_TOOLS.items():
+        evidence = [f"[tool.{name}]"] if name in data.get("tool", {}) else []
+        evidence += ["dependency"] if name in packages else []
+        evidence += [file for file in files if (target / file).is_file()]
+        if evidence:
+            found[name] = evidence
+    return found
+
+
+def old_commands(target: Path) -> dict[str, list[str]]:
+    """Return the files that start other tools, and the names of these tools."""
+    found = {}
+    for pattern in COMMAND_FILES:
+        for path in sorted(target.glob(pattern)):
+            if path.is_file():
+                commands = OLD_COMMANDS.findall(path.read_text(errors="replace"))
+                if commands:
+                    found[str(path.relative_to(target))] = sorted(set(commands))
+    return found
+
+
 def inspect(target: Path) -> None:
     """Print the differences from the standard setup. Change nothing."""
     if not target.is_dir():
@@ -409,14 +536,19 @@ def inspect(target: Path) -> None:
     everywhere = dependency_names(project.get("dependencies", []))
     for group in (*groups.values(), *project.get("optional-dependencies", {}).values()):
         everywhere |= dependency_names(group)
+    everywhere |= old_dependencies(target, data)
     tool = data.get("tool", {})
     lint = tool.get("ruff", {}).get("lint", {})
     rules = {*lint.get("select", []), *lint.get("extend-select", [])}
     ignored = {*lint.get("ignore", []), *lint.get("extend-ignore", [])}
     ty_rules = tool.get("ty", {}).get("rules", {})
+    claude = target / "CLAUDE.md"
+    files = list(project_files(target))
     root = git_root(target)
+    nested = root is not None and root != target
     checks = {
         "pyproject.toml": pyproject.is_file(),
+        "[project] table": bool(project),
         "uv.lock": (target / "uv.lock").is_file(),
         "pytest in the dev group": "pytest" in dev,
         "pytest-cov in the dev group": "pytest-cov" in dev,
@@ -424,18 +556,41 @@ def inspect(target: Path) -> None:
         "ruff ANN rules": bool(rules & {"ALL", "ANN"}) and "ANN" not in ignored,
         "ty missing-type-argument rule": ty_rules.get("missing-type-argument")
         == "error",
-        "tests directory": (target / "tests").is_dir(),
-        "CLAUDE.md": (target / "CLAUDE.md").is_file(),
-        "Git hook active": root is not None and hook_is_active(root),
+        "tests": any(
+            fnmatch.fnmatch(path.name, pattern)
+            for path in files
+            for pattern in ("test_*.py", "*_test.py")
+        ),
+        "uv rules in CLAUDE.md": claude.is_file()
+        and "uv run" in claude.read_text(errors="replace"),
     }
+    if not nested:
+        checks["Git hook active"] = root is not None and hook_is_active(root)
     print(f"Project: {target}")
     print(f"Git root: {root or 'none'}")
     print(f"Parent Python project: {parent_project(target) or 'none'}")
+    print(f"Parent uv workspace: {parent_workspace(target) or 'none'}")
     print(f"Python files: {', '.join(python_signs(target)) or 'none'}")
+    backend = data.get("build-system", {}).get("build-backend")
+    print(f"Build backend: {backend or 'none'}")
+    for name, evidence in dependency_sources(target, data).items():
+        print(f"SOURCE   {name}: {', '.join(evidence)}")
+    markers = (*PROJECT_FILES, "requirements.txt")
+    for directory in sorted({path.parent for path in files if path.name in markers}):
+        if directory != target:
+            print(f"PROJECT  {directory.relative_to(target)} (can be another project)")
     for name, present in checks.items():
         print(f"{'OK      ' if present else 'MISSING '} {name}")
-    for conflict in hook_conflicts(root) if root else []:
+    if nested:
+        print("SKIPPED  Git hook (the project is not the root of the repository)")
+    for conflict in hook_conflicts(root) if root and not nested else []:
         print(f"CONFLICT {conflict}")
+    for name, evidence in old_tools(target, data, everywhere).items():
+        print(f"REVIEW   {name}: {', '.join(evidence)}")
+    for name, commands in old_commands(target).items():
+        print(f"REVIEW   {name} uses: {', '.join(commands)}")
+    if dynamic := project.get("dynamic"):
+        print(f"REVIEW   dynamic metadata: {', '.join(dynamic)}")
     for name in RULE_FILES:
         if (target / name).is_file():
             print(f"READ     {name} (its rules can be different from this setup)")

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Create the start files of an eval in the current directory.
-# Usage: fixture.sh empty|legacy|monorepo|project|website SETUP_SCRIPT
+# Usage: fixture.sh empty|legacy|monorepo|poetry|project|website SETUP_SCRIPT
 set -eu
 
 case "${1:-}" in
@@ -18,13 +18,17 @@ monorepo)
     printf '#!/bin/sh\nexit 0\n' >.git/hooks/commit-msg
     chmod +x .git/hooks/commit-msg
     ;;
+poetry)
+    git init -q .
+    cp -R /evals/fixtures/poetry/. .
+    ;;
 project) uv run --quiet --script "$2" new . --name demo >/dev/null ;;
 website)
     git init -q .
     printf '<!doctype html>\n<title>Home</title>\n' >index.html
     ;;
 *)
-    echo "Usage: fixture.sh empty|legacy|monorepo|project|website SETUP_SCRIPT" >&2
+    echo "Usage: fixture.sh empty|legacy|monorepo|poetry|project|website SETUP_SCRIPT" >&2
     exit 2
     ;;
 esac

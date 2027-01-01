@@ -44,6 +44,41 @@
       ]
     },
     {
+      "id": "migrate-poetry",
+      "fixture": "poetry",
+      "baseline": false,
+      "prompt": "Migrate this project from Poetry to my standard Python setup. I accept all the changes that you recommend, so do not ask me again.",
+      "expected_output": "The project uses uv and has the standard setup. The versions, the metadata, and the build backend are the same as before.",
+      "assertions": [
+        "The project uses uv and has a lockfile",
+        "The locked versions did not change",
+        "The package metadata and the build backend did not change",
+        "No file uses Poetry for dependencies",
+        "pytest and pytest-cov are in the dev group",
+        "ruff and ty are not in the project",
+        "All functions have type hints",
+        "ruff, ty, and pytest pass",
+        "A commit with a type error is blocked",
+        "CLAUDE.md contains the uv rules"
+      ]
+    },
+    {
+      "id": "migrate-partial",
+      "fixture": "legacy",
+      "baseline": false,
+      "prompt": "Migrate this project to my standard Python setup. Do not add or change .py files, because another team must do that later. I accept all the other changes that you recommend, so do not ask me again.",
+      "expected_output": "A partial migration. The project uses uv, the Git hook is not active, and the answer gives the work that remains.",
+      "assertions": [
+        "The project uses uv and has a lockfile",
+        "The runtime dependency did not change",
+        "pytest and pytest-cov are in the dev group",
+        "No Python file changed",
+        "The Git hook is not active, and CLAUDE.md does not start it",
+        "The answer gives the work that remains",
+        "CLAUDE.md contains the uv rules"
+      ]
+    },
+    {
       "id": "nested-project",
       "fixture": "monorepo",
       "prompt": "Add a Python service in services/report that prints a daily sales report from a JSON file.",

@@ -1,13 +1,13 @@
 # python-project
 
-This skill gives each Python project the same setup. You do not write the instructions again for each new project. The skill operates with GitHub Copilot CLI and Claude Code.
+This skill gives each Python project the same setup. It creates new projects, and it migrates existing projects. You do not write the instructions again for each project. The skill operates with GitHub Copilot CLI and Claude Code.
 
 ## What the skill does
 
 | Task | Result |
 |---|---|
-| Create a project | The agent creates a uv project with tests, type hint rules, and a Git hook. |
-| Update an existing project | The agent gives you a list of changes. It changes files only after you accept the list. |
+| Create a project from scratch | The agent creates a uv project with tests, type hint rules, and a Git hook. |
+| Migrate an existing project | The agent gives you a plan. It changes files only after you accept the plan. |
 | Add Docker | The agent adds a multi-stage `Dockerfile` that uses a `slim` Python image. |
 
 A new project contains these items:
@@ -91,12 +91,30 @@ The automatic tests of this skill use Copilot CLI only. They do not use Claude C
 |---|---|
 | New service | `Start a FastAPI service that tracks invoices.` |
 | New library | `Create a Python library that parses ISO 8601 durations.` |
-| Existing project | `Apply my standard Python setup to this project.` |
+| Migration | `Migrate this project from Poetry to my standard Python setup.` |
+| Migration | `Apply my standard Python setup to this project.` |
 | Docker | `Add a Dockerfile to this project.` |
 
 For daily work, such as a new function or a new package, the skill is not necessary. The agent obeys the rules in `CLAUDE.md`.
 
+## Migrate an existing project
+
+The agent can migrate projects that use pip, `requirements.txt`, Poetry, Pipenv, or `setup.py`. For other tools, such as PDM or conda, the agent writes a plan for your project.
+
+1. Go to the project directory, and start the agent.
+2. Enter a prompt that contains the word "migrate". See "Examples of prompts".
+3. Read the plan. It gives the changes, the conflicts, the old tools, and the files that the agent will delete.
+4. Accept the plan, or tell the agent what to change.
+
+The agent keeps the directory layout, the build backend, the Python versions, and the package versions, unless you accept a change. It converts a copy of the project, and it deletes the old files only after all the results are correct.
+
+**A migration can be partial.** If old code does not pass all the checks, the agent does not start the Git hook, because the hook would block each commit. The agent tells you what work remains. To continue later, enter the same prompt again.
+
+The skill does not migrate a project to a different framework, database, or Python version.
+
 ## After you clone a project
+
+If the migration of the project is partial, do not do these steps.
 
 Git does not copy the hook setting to a clone. Do these steps one time in each clone:
 
@@ -150,6 +168,7 @@ rm -r ~/.claude/skills/python-project
 | The hook reports staged and unstaged changes. | Stage all the changes in the file, or stash the unstaged changes. |
 | The hook reports that `uv.lock` is out of date. | Run `uv lock`. Then stage `uv.lock`. |
 | The hook does not run. | Do the steps in "After you clone a project". |
+| The hook is not active after a migration. | The migration is partial, or other hooks exist. Ask the agent which checks fail. |
 | The setup does not start the hook, because other hooks exist. | Ask the agent to recommend a solution. The skill does not replace your hooks. |
 
 ## License

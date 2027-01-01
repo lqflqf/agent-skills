@@ -10,4 +10,5 @@ RUN apt-get update \
 ENV UV_LINK_MODE=copy
 RUN uv tool install ruff && uv tool install ty
 COPY fixture.sh grade.py /evals/
+COPY fixtures /evals/fixtures
 WORKDIR /work

@@ -75,6 +75,8 @@ python3 evals/python-project/run.py full
 ### Limits
 
 - The trigger evals give the agent only tools that read files. This makes each run short, but the agent can behave differently with all tools.
+- The migration evals accept the changes in the first prompt, because a run has only one prompt. The `existing-project` eval examines if the agent waits for an answer.
+- The migration evals use a Poetry project and a `requirements.txt` project. They do not examine Pipenv or `setup.py`.
 - The evals do not test Claude Code. You can use the same prompts there and examine the results.
 
 ## Files
@@ -83,6 +85,6 @@ python3 evals/python-project/run.py full
 |---|---|
 | `trigger_queries.json` | Queries that must load the skill, and queries that must not |
 | `evals.json` | Tasks and assertions |
-| `fixture.sh` | The start files for each test |
+| `fixture.sh`, `fixtures/` | The start files for each test |
 | `run.py` | The commands that start the evals |
 | `grade.py` | The code that examines each assertion |
