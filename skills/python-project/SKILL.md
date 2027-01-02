@@ -23,13 +23,15 @@ Do not use this skill for daily work in a project that has the setup. The `AGENT
 ## Prerequisites
 
 - Git, and Linux or macOS.
-- uv. If `uv --version` fails, tell the user that you will install uv. Then run the official installer:
+- uv 0.13.0 or later. If `uv --version` fails, tell the user that you will install uv. Then run the official installer:
 
   ```bash
   curl -LsSf https://astral.sh/uv/install.sh | sh
   ```
 
   The current shell can have an old `PATH`. If `uv` is not found after the installation, use `~/.local/bin/uv`.
+
+  If uv is older than 0.13.0, ask the user before you upgrade it, because all projects use it. Run `uv self update`. If uv refuses because a package manager installed it, use that package manager, for example `brew upgrade uv` or `pipx upgrade uv`. If the user does not accept the upgrade, continue only if `uv python find '>=3.15'` finds a Python.
 
 Python is not necessary, because uv installs it. The `new` command installs ruff and ty with `uv tool install` if they are missing. If they are out of date, it prints an `ACTION`, and does not upgrade them.
 
@@ -42,7 +44,7 @@ Python is not necessary, because uv installs it. The `new` command installs ruff
    ```
 
    - For a library, add `--lib`.
-   - If the user gives a Python version, add `--python <version>`. Without it, uv uses the newest version that it installed before, or else downloads the latest stable version. Use a free-threaded version, for example `3.14t`, only if the user asks for it.
+   - If the user gives a Python version, add `--python <version>`. Without it, uv uses the newest version that it installed before, or else downloads the latest stable version that this version of uv knows. Use a free-threaded version, for example `3.14t`, only if the user asks for it.
    - For the current directory, use `.` as `<project-dir>`.
 
 2. Examine the exit code.
@@ -51,6 +53,7 @@ Python is not necessary, because uv installs it. The `new` command installs ruff
    |---|---|---|
    | 0 | The project is complete. | Continue with step 3. |
    | 1 | A command failed. | Correct the cause. Then run the same command again. |
+   | 2 | The arguments are incorrect, or uv did not start the script. | If the message is `No interpreter found`, uv is too old. Read "Prerequisites". If not, correct the command. |
    | 3 | The directory contains Python files, is inside a different project, or is in a uv workspace. | For Python files, use "Migrate a Project". For the other causes, read [nested projects](./references/nested-and-hooks.md). |
    | 4 | The project is complete, but the Git hook is not active. | Read [Git hook conflicts](./references/nested-and-hooks.md). |
 
@@ -73,6 +76,7 @@ Read [the migration procedure](./references/migrate.md) before you start. It has
 ## Gotchas
 
 - **Do not add ruff or ty to the project.** They are global tools. The Git hook finds them in the uv tool directory.
+- **An old uv cannot install a new Python.** Each version of uv contains a fixed list of Python versions. The script needs the stable Python 3.15, which is not in the list before uv 0.13.0. If uv does not find a version that the user asks for, a newer uv can have it. Ask the user before you upgrade uv.
 - **Do not upgrade ruff or ty without approval.** All the projects of the user share them, so a new version can block commits in other projects. If the user accepts, run `uv tool upgrade ruff ty`. If the version does not change, the user pinned it. Keep the pin, and tell the user.
 - **Do not write the setup files of a new project yourself.** The script creates them, and it does not replace files that exist.
 - **Put project rules in `AGENTS.md`, not in `CLAUDE.md`.** `CLAUDE.md` only imports it for Claude Code, so that all agents share one file.

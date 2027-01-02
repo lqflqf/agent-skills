@@ -14,7 +14,7 @@ A new project contains these items:
 
 - **uv** installs Python, manages the packages, and runs the code. The project does not use the Python of your system.
 - **pytest** and **pytest-cov** are in the `dev` group.
-- **ruff** and **ty** are global tools. They are not in the project. [You decide when to upgrade them](#upgrade-ruff-and-ty).
+- **ruff** and **ty** are global tools. They are not in the project. [You decide when to upgrade them](#upgrade-uv-ruff-and-ty).
 - **A Git pre-commit hook** runs ruff, ty, and pytest before each commit. A project inside a different Git repository does not get this hook.
 - **`AGENTS.md`** contains the rules for daily work. Most agents read this file in each session. `CLAUDE.md` imports it for Claude Code.
 
@@ -26,6 +26,8 @@ A new project contains these items:
 - GitHub Copilot CLI, Claude Code, or a different agent that `gh skill` supports
 
 The agent installs uv, ruff, and ty if they are missing. uv installs Python.
+
+If uv is already installed, it must be version 0.13.0 or later. Older versions cannot install the stable Python 3.15, which the setup script uses. The agent asks you before it upgrades uv.
 
 ## Limitations
 
@@ -189,9 +191,23 @@ Git does not copy the hook setting to a clone. Do these steps one time in each c
    git config core.hooksPath .githooks
    ```
 
-## Upgrade ruff and ty
+## Upgrade uv, ruff, and ty
 
-All your projects share one version of ruff and ty. The Git hook does not upgrade them. When you create or migrate a project, the agent tells you if they are out of date, and asks you before it upgrades them.
+All your projects share one version of each tool. The Git hook does not upgrade them.
+
+### uv
+
+Each version of uv contains a fixed list of Python versions. To install a newer Python, upgrade uv:
+
+```bash
+uv self update
+```
+
+This command operates only if you installed uv with the official installer. It can also change your shell profile. To prevent this, set `UV_NO_MODIFY_PATH=1`. If a package manager installed uv, use that package manager, for example `brew upgrade uv` or `pipx upgrade uv`.
+
+### ruff and ty
+
+When you create or migrate a project, the agent tells you if ruff or ty is out of date, and asks you before it upgrades them.
 
 To upgrade them yourself:
 
@@ -240,7 +256,8 @@ For a different agent, remove the `python-project` directory from the skills dir
 | A commit is blocked. | Read the lines that start with `pre-commit:`. Correct the problem, and commit again. |
 | The hook reports staged and unstaged changes. | Stage all the changes in the file, or stash the unstaged changes. |
 | The hook reports that `uv.lock` is out of date. | Run `uv lock`. Then stage `uv.lock`. |
-| CI finds ruff or ty errors that the hook does not find. | CI can use newer versions. Do the steps in "Upgrade ruff and ty". |
+| CI finds ruff or ty errors that the hook does not find. | CI can use newer versions. Do the steps in "Upgrade uv, ruff, and ty". |
+| uv prints `No interpreter found`. | uv is too old for this Python version. Do the steps in "Upgrade uv, ruff, and ty". |
 | The hook does not run. | Do the steps in "After you clone a project". |
 | The hook is not active after a migration. | The migration is partial, other hooks exist, or the project is inside a different repository. Ask the agent for the cause. |
 | The setup does not start the hook, because other hooks exist. | Ask the agent to recommend a solution. The skill does not replace your hooks. |
