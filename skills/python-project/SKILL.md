@@ -79,4 +79,5 @@ Read [the migration procedure](./references/migrate.md) before you start. It has
 - **Do not create or migrate a project in a uv workspace.** All the members share one lockfile and one environment, thus a change to one project changes the others. The script stops with code 3, also with `--nested`.
 - **Do not use the Python of the system.** `python-preference = "only-managed"` in `pyproject.toml` makes uv install the version in `.python-version`.
 - **ty does not add type hints.** It accepts a function without type hints. Write the hints yourself. The ruff `ANN` rules find the missing hints.
-- **Git does not copy the hook setting to a clone.** In each clone, run `uv run --script <skill-dir>/scripts/setup.py activate <project-dir>` one time. Do not do this after a partial migration.
+- **Git does not copy the hook setting to a clone.** In each clone, run `uv run --script <skill-dir>/scripts/setup.py activate <project-dir>` one time. Do not do this after a partial migration, or for a project inside a different repository, because these have no hook.
+- **Add a local project with `uv add --no-workspace --editable <path>`.** Without `--no-workspace`, uv changes a project into a workspace if the path is below it.

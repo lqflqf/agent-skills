@@ -30,7 +30,7 @@ The agent installs uv, ruff, and ty if they are missing. uv installs Python.
 ## Limitations
 
 - **The skill does not create or migrate projects in a uv workspace, or add a Dockerfile to them.** The members of a workspace share one lockfile and one environment. The skill stops, and changes nothing. This also applies to directories that the workspace excludes.
-- **The skill can create an independent project inside a different repository,** for example a Python service in a JavaScript repository. The agent asks you first. The checks of this project do not run automatically before a commit.
+- **The skill can create an independent project inside a different repository,** for example a Python service in a JavaScript repository. The agent asks you first. The checks of this project do not run automatically before a commit. The agent can add a GitHub Actions workflow that runs them, if you accept it.
 
 ## Use the skill with GitHub Copilot CLI
 

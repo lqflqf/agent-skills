@@ -25,9 +25,12 @@ The second command counts the missing type hints. Use the lines of the report as
 | `CONFLICT` | Read [Git hook conflicts](./nested-and-hooks.md). Include the solution in the plan. |
 | `REVIEW` | An old tool or command. Recommend a change for it. |
 | `READ` | Read the file. Find the rules that do not agree with this setup. |
-| `SKIPPED` | Do not add a Git hook unless the user asks for it. |
+| `SKIPPED` | Do not add a Git hook unless the user asks for it. Recommend [checks in CI](./nested-and-hooks.md) in the plan. |
+| `PARENT` | Read [Nested projects](./nested-and-hooks.md). If the parent does not have the solution yet, include it in the plan. |
 
 If there are no missing type hints, no rules that do not agree, and no `MISSING`, `CONFLICT`, or `REVIEW` lines, tell the user that the project already has the setup. Then stop.
+
+`PARENT` and `SKIPPED` lines are not missing parts of the setup. Tell the user about them also in this case.
 
 If a part of the setup is already present, do only the steps for the missing parts.
 

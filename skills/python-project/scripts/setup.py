@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import glob
 import os
 import re
 import shutil
@@ -221,6 +222,42 @@ def parent_project(target: Path) -> Path | None:
     return next((p for p in target.parents if (p / "pyproject.toml").is_file()), None)
 
 
+def pytest_collects(parent: Path, target: Path) -> bool:
+    """Return True if pytest in parent can collect the tests of target.
+
+    Read only pyproject.toml. Without testpaths, or if no path in testpaths
+    exists, pytest searches all the directories.
+    """
+    table = as_table(read_toml(parent / "pyproject.toml").get("tool", {}).get("pytest"))
+    testpaths = as_table(table.get("ini_options")).get("testpaths")
+    testpaths = testpaths or table.get("testpaths") or []
+    patterns = testpaths.split() if isinstance(testpaths, str) else testpaths
+    paths = [
+        (parent / path).resolve()
+        for pattern in patterns
+        for path in glob.glob(pattern, root_dir=parent, recursive=True)
+    ]
+    return not paths or any(
+        target.is_relative_to(path) or path.is_relative_to(target) for path in paths
+    )
+
+
+def parent_effects(target: Path) -> list[str]:
+    """Return the effects of the parent repository and project on target."""
+    effects = []
+    root = git_root(target)
+    if root and root != target and is_our_hook(root / HOOKS_DIR / "pre-commit"):
+        effects.append(
+            f"the Git hook of {root} also checks this project, and can block commits."
+        )
+    parent = parent_project(target)
+    if parent and pytest_collects(parent, target):
+        effects.append(
+            f"pytest in {parent} can also collect the tests of this project, and fail."
+        )
+    return [f"{effect} Read the procedure for nested projects." for effect in effects]
+
+
 def project_files(target: Path) -> Iterator[Path]:
     """Yield the files of a project.
 
@@ -320,6 +357,11 @@ def activate(target: Path) -> None:
         print(f"Git hook: active ({HOOKS_DIR}/pre-commit)")
         return
     hook = root / HOOKS_DIR / "pre-commit"
+    if not hook.exists() and root != target:
+        stop(
+            f"ERROR: {target} is inside the Git repository {root}, and has no Git "
+            "hook. Do not add one. Run the checks manually or in CI."
+        )
     if not hook.exists():
         stop(f"ERROR: {hook} is missing. Copy the template first.")
     conflicts = hook_conflicts(root)
@@ -444,16 +486,16 @@ def new(args: argparse.Namespace) -> None:
         print("ACTION: add the rules below to AGENTS.md")
     if not claude_reads_rules(target / "CLAUDE.md"):
         print(f"ACTION: add this line to CLAUDE.md: {CLAUDE_IMPORT}")
+    for effect in parent_effects(target):
+        print(f"ACTION: {effect}")
     print("\nObey these rules in this project:\n")
     print(rules.strip())
     print()
-    if root and in_repository:
-        print("Git hook: not added, because the project is inside a repository")
-        if is_our_hook(root / HOOKS_DIR / "pre-commit"):
-            print(
-                f"ACTION: the Git hook of {root} also checks this project, and can "
-                "block commits. Read the procedure for nested projects."
-            )
+    if in_repository:
+        print(
+            "Git hook: not added, because the project is inside a repository. "
+            "Recommend the checks in CI from the procedure for nested projects."
+        )
     else:
         activate(target)
 
@@ -627,6 +669,8 @@ def inspect(target: Path) -> None:
         print(f"{'OK      ' if present else 'MISSING '} {name}")
     if nested:
         print("SKIPPED  Git hook (the project is not the root of the repository)")
+    for effect in parent_effects(target):
+        print(f"PARENT   {effect}")
     for conflict in hook_conflicts(root) if root and not nested else []:
         print(f"CONFLICT {conflict}")
     for name, evidence in old_tools(target, data, everywhere).items():

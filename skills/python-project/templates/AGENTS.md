@@ -2,6 +2,7 @@
 
 - Use `uv` for all Python work. Do not use `pip`, `venv`, `poetry`, or `pyenv`.
 - Add a package with `uv add <package>`. For a development package, use `uv add --dev <package>`.
+- Add a local project with `uv add --no-workspace --editable <path>`. Without `--no-workspace`, uv can change this project into a workspace.
 - Run code with `uv run <command>`.
 - uv installs Python. To change the version in `.python-version`, use `uv python pin <version>`.
 - Do not add `ruff` or `ty` to the project. They are global tools from `uv tool install`.

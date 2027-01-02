@@ -5,6 +5,7 @@ Run from the repository root:
     uv run --no-project --with pytest pytest tests/python-project
 """
 
+import re
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -284,6 +285,9 @@ def test_nested_project_in_a_repository_with_our_hook(
 
     assert result.returncode == 0, result.stderr
     assert f"ACTION: the Git hook of {project} also checks" in result.stdout
+    assert "ACTION: pytest in" not in result.stdout
+    report = report_lines(setup, project / "services/report")
+    assert any(line.startswith("PARENT the Git hook of") for line in report)
     run("git", "config", "core.hooksPath", ".githooks", cwd=project)
     code, output = commit_all(run, project)
     assert code != 0
@@ -339,6 +343,87 @@ def test_new_keeps_a_different_hook(tmp_path: Path, run: Run, setup: Run) -> Non
     assert "core.hooksPath" not in (tmp_path / "AGENTS.md").read_text()
 
 
+PARENT = '[project]\nname = "parent"\nversion = "1"\nrequires-python = ">={}"\n'
+
+
+def test_parent_pytest_and_dependency_on_a_nested_project(
+    tmp_path: Path, run: Run, setup: Run, env: dict[str, str]
+) -> None:
+    uv = Path(env["HOME"]) / ".local/bin/uv"
+    run_pytest = (uv, "run", "--with", "pytest", "pytest", "-q")
+    parent = tmp_path / "pyproject.toml"
+    parent.write_text(PARENT.format("3.12"))
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_parent.py").write_text("def test_parent(): pass\n")
+
+    result = setup("new", "service", "--nested", cwd=tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert f"ACTION: pytest in {tmp_path} can also collect" in result.stdout
+    assert "ModuleNotFoundError" in run(*run_pytest, cwd=tmp_path).stdout
+
+    # The solutions in references/nested-and-hooks.md.
+    version = (tmp_path / "service/.python-version").read_text().strip()
+    parent.write_text(
+        PARENT.format(version) + '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n'
+    )
+    assert "1 passed" in run(*run_pytest, cwd=tmp_path).stdout
+    command = (uv, "add", "--no-workspace", "--editable", "./service")
+    result = run(*command, cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert "PARENT" not in setup("inspect", "service", cwd=tmp_path).stdout
+    assert setup("inspect", "service", cwd=tmp_path).returncode == 0
+
+
+@pytest.mark.parametrize(
+    ("config", "collects"),
+    [
+        ("", True),
+        ("[tool.pytest.ini_options]\ntestpaths = ['tests']", False),
+        ("[tool.pytest.ini_options]\ntestpaths = 'tests'", False),
+        ("[tool.pytest]\ntestpaths = ['tests']", False),
+        ("[tool.pytest.ini_options]\ntestpaths = ['.']", True),
+        ("[tool.pytest.ini_options]\ntestpaths = ['services/*/tests']", True),
+        ("[tool.pytest.ini_options]\ntestpaths = ['missing']", True),
+    ],
+    ids=["none", "list", "string", "native", "root", "glob", "missing"],
+)
+def test_inspect_reports_if_the_parent_pytest_collects_the_tests(
+    tmp_path: Path, setup: Run, config: str, collects: bool
+) -> None:
+    (tmp_path / "pyproject.toml").write_text(config)
+    (tmp_path / "tests").mkdir()
+    service = tmp_path / "services/api"
+    (service / "tests").mkdir(parents=True)
+
+    report = report_lines(setup, service)
+
+    assert any(line.startswith("PARENT pytest") for line in report) == collects
+
+
+def test_ci_commands_check_a_nested_project(
+    project: Path, run: Run, env: dict[str, str]
+) -> None:
+    workflow = (SKILL / "templates/nested-ci.yml").read_text()
+    commands = re.findall(r"^ +- run: (.+)$", workflow, re.MULTILINE)
+    uv = Path(shutil.which("uv") or "").parent
+    path = f"{uv}:{env['PATH']}"
+
+    def failures() -> list[str]:
+        results = [run("sh", "-c", c, cwd=project, PATH=path) for c in commands]
+        return [c for c, r in zip(commands, results, strict=True) if r.returncode]
+
+    assert failures() == []
+    bad = project / "src/demo/bad.py"
+    code = 'import os\n\nVALUE: int = "text"\n'
+    bad.write_text(code)
+    with (project / "pyproject.toml").open("a") as file:
+        file.write("\n[tool.ruff]\nfix = true\n")
+
+    assert [command.split()[1] for command in failures()] == ["ruff", "ty"]
+    assert bad.read_text() == code
+
+
 # setup.py activate
 
 
@@ -376,6 +461,19 @@ def test_activate_keeps_the_hooks_of_other_worktrees(
 
     assert result.returncode == 0, result.stderr
     assert hooks_path(run, project) == "shared-hooks"
+
+
+def test_activate_does_not_ask_for_a_hook_in_a_nested_project(
+    tmp_path: Path, run: Run, setup: Run
+) -> None:
+    run("git", "init", ".", cwd=tmp_path)
+    (tmp_path / "service").mkdir()
+
+    result = setup("activate", "service", cwd=tmp_path)
+
+    assert result.returncode == 1
+    assert f"is inside the Git repository {tmp_path}" in result.stderr
+    assert "Copy the template" not in result.stderr
 
 
 def test_activate_starts_the_hook_in_a_clone(
