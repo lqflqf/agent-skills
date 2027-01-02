@@ -217,6 +217,25 @@ def read_toml(path: Path) -> dict[str, Any]:
         stop(f"ERROR: {path} is not correct TOML: {error}")
 
 
+def as_table(value: object) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def as_list(value: object) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+def strings(value: object) -> list[str]:
+    return [item for item in as_list(value) if isinstance(item, str)]
+
+
+def subtable(data: dict[str, Any], *keys: str) -> dict[str, Any]:
+    """Return a table in data, or an empty table if it is missing or not a table."""
+    for key in keys:
+        data = as_table(data.get(key))
+    return data
+
+
 def git_root(path: Path) -> Path | None:
     """Return the root of the Git repository that contains path."""
     while not path.exists():
@@ -235,10 +254,10 @@ def pytest_collects(parent: Path, target: Path) -> bool:
     Read only pyproject.toml. Without testpaths, or if no path in testpaths
     exists, pytest searches all the directories.
     """
-    table = as_table(read_toml(parent / "pyproject.toml").get("tool", {}).get("pytest"))
-    testpaths = as_table(table.get("ini_options")).get("testpaths")
-    testpaths = testpaths or table.get("testpaths") or []
-    patterns = testpaths.split() if isinstance(testpaths, str) else testpaths
+    table = subtable(read_toml(parent / "pyproject.toml"), "tool", "pytest")
+    testpaths = subtable(table, "ini_options").get("testpaths")
+    testpaths = testpaths or table.get("testpaths")
+    patterns = testpaths.split() if isinstance(testpaths, str) else strings(testpaths)
     paths = [
         (parent / path).resolve()
         for pattern in patterns
@@ -305,7 +324,7 @@ def refuse_workspace(target: Path) -> None:
         pyproject = root / "pyproject.toml"
         if not pyproject.is_file():
             continue
-        if "workspace" in read_toml(pyproject).get("tool", {}).get("uv", {}):
+        if "workspace" in subtable(read_toml(pyproject), "tool", "uv"):
             stop(
                 f"UNSUPPORTED: {target} is in the uv workspace {root}\n"
                 "Nothing changed. This setup does not support uv workspaces, and "
@@ -345,14 +364,14 @@ def hook_conflicts(root: Path) -> list[str]:
     return conflicts
 
 
+def hooks_path_is_set(root: Path) -> bool:
+    hooks_path = git(root, "config", "--get", "core.hooksPath") or ""
+    return hooks_path.rstrip("/") == HOOKS_DIR
+
+
 def hook_is_active(root: Path) -> bool:
     hook = root / HOOKS_DIR / "pre-commit"
-    hooks_path = git(root, "config", "--get", "core.hooksPath") or ""
-    return (
-        hooks_path.rstrip("/") == HOOKS_DIR
-        and is_our_hook(hook)
-        and os.access(hook, os.X_OK)
-    )
+    return hooks_path_is_set(root) and is_our_hook(hook) and os.access(hook, os.X_OK)
 
 
 def activate(target: Path) -> None:
@@ -376,7 +395,10 @@ def activate(target: Path) -> None:
         lines = "\n".join(f"- {conflict}" for conflict in conflicts)
         stop(f"INCOMPLETE: the Git hook is not active.\n{lines}", 4)
     hook.chmod(0o755)
-    git(root, "config", "--local", "core.hooksPath", HOOKS_DIR)
+    # The value can come from the configuration of this worktree. A local value
+    # would then change the hooks of the other worktrees.
+    if not hooks_path_is_set(root):
+        git(root, "config", "--local", "core.hooksPath", HOOKS_DIR)
     if not hook_is_active(root):
         stop(
             "INCOMPLETE: the Git hook is not active. "
@@ -508,6 +530,14 @@ def new(args: argparse.Namespace) -> None:
         command += ["--name", args.name] if args.name else []
         command += ["--python", args.python] if args.python else []
         run(*command, str(target))
+    module = next((p.parent for p in (target / "src").glob("*/__init__.py")), None)
+    if module is None:
+        stop(
+            f"ERROR: {target / 'pyproject.toml'} exists, but src/ contains no package. "
+            "Possibly, `uv init` did not complete in an earlier run. Make sure that "
+            "pyproject.toml contains no work of the user, and delete it. Then run "
+            "the same command again."
+        )
     hook = target / HOOKS_DIR / "pre-commit"
     if not in_repository and not hook.exists():
         write_if_missing(hook, (TEMPLATES / "pre-commit").read_text())
@@ -526,7 +556,6 @@ def new(args: argparse.Namespace) -> None:
     write_if_missing(target / "AGENTS.md", rules)
     write_if_missing(target / "CLAUDE.md", f"{CLAUDE_IMPORT}\n")
 
-    module = next(path.parent for path in (target / "src").glob("*/__init__.py"))
     if not any((target / "tests").glob("**/test_*.py")):
         is_app = "def main(" in (module / "__init__.py").read_text()
         name = "test_main.py" if is_app else "test_hello.py"
@@ -536,7 +565,6 @@ def new(args: argparse.Namespace) -> None:
 
     # The hook is also the final test of the new project.
     run("sh", str(TEMPLATES / "pre-commit"), cwd=target)
-    progress.unlink()
     print(f"Project: {target} (package: src/{module.name})")
     print("Checks: ruff, ty, and pytest pass")
     if outdated:
@@ -566,7 +594,14 @@ def new(args: argparse.Namespace) -> None:
             "Recommend the checks in CI from the procedure for nested projects."
         )
     else:
-        activate(target)
+        try:
+            activate(target)
+        except SystemExit as error:
+            # With code 4, the project is complete. `activate` then starts the hook.
+            if error.code == 4:
+                progress.unlink()
+            raise
+    progress.unlink()
 
 
 def dependency_name(requirement: str) -> str:
@@ -574,25 +609,26 @@ def dependency_name(requirement: str) -> str:
     return re.sub(r"[-_.]+", "-", match.group()).lower() if match else ""
 
 
-def dependency_names(requirements: list[Any]) -> set[str]:
-    return {dependency_name(item) for item in requirements if isinstance(item, str)}
+def dependency_names(requirements: object) -> set[str]:
+    return {dependency_name(item) for item in strings(requirements)}
 
 
 def group_names(groups: dict[str, Any], name: str, seen: frozenset[str]) -> set[str]:
     """Return the packages of a dependency group and of the groups that it includes."""
     if name in seen:
         return set()
-    items = groups.get(name, [])
+    items = as_list(groups.get(name))
     packages = dependency_names(items)
     for item in items:
-        if isinstance(item, dict) and "include-group" in item:
-            packages |= group_names(groups, item["include-group"], seen | {name})
+        included = as_table(item).get("include-group")
+        if isinstance(included, str):
+            packages |= group_names(groups, included, seen | {name})
     return packages
 
 
 def dependency_sources(target: Path, data: dict[str, Any]) -> dict[str, list[str]]:
     """Return the evidence of each tool that can define the dependencies."""
-    tool = data.get("tool", {})
+    tool = subtable(data, "tool")
     sources = {"[project] table": ["pyproject.toml"]} if "project" in data else {}
     for name, table, patterns in SOURCES:
         evidence = [f"[tool.{table}]"] if table in tool else []
@@ -607,17 +643,13 @@ def dependency_sources(target: Path, data: dict[str, Any]) -> dict[str, list[str
     return sources
 
 
-def as_table(value: object) -> dict[str, Any]:
-    return value if isinstance(value, dict) else {}
-
-
 def old_dependencies(target: Path, data: dict[str, Any]) -> set[str]:
     """Return the packages in the files of other tools. Do not run setup.py."""
-    poetry = data.get("tool", {}).get("poetry", {})
+    poetry = subtable(data, "tool", "poetry")
     tables = [poetry.get("dependencies"), poetry.get("dev-dependencies")]
     tables += [
         group.get("dependencies")
-        for group in as_table(poetry.get("group")).values()
+        for group in subtable(poetry, "group").values()
         if isinstance(group, dict)
     ]
     pipfile = target / "Pipfile"
@@ -642,7 +674,7 @@ def old_tools(
     """Return the evidence of each tool that the setup can replace."""
     found = {}
     for name, files in OLD_TOOLS.items():
-        evidence = [f"[tool.{name}]"] if name in data.get("tool", {}) else []
+        evidence = [f"[tool.{name}]"] if name in subtable(data, "tool") else []
         evidence += ["dependency"] if name in packages else []
         evidence += [file for file in files if (target / file).is_file()]
         if evidence:
@@ -670,7 +702,7 @@ def python_checks(target: Path) -> dict[str, bool]:
     if config.is_file():
         settings = read_toml(config)
     elif pyproject.is_file():
-        settings = read_toml(pyproject).get("tool", {}).get("uv", {})
+        settings = subtable(read_toml(pyproject), "tool", "uv")
     else:
         settings = {}
     return {
@@ -686,18 +718,18 @@ def inspect(target: Path) -> None:
     refuse_workspace(target)
     pyproject = target / "pyproject.toml"
     data = read_toml(pyproject) if pyproject.is_file() else {}
-    project = data.get("project", {})
-    groups = data.get("dependency-groups", {})
+    project = subtable(data, "project")
+    groups = subtable(data, "dependency-groups")
     dev = group_names(groups, "dev", frozenset())
-    everywhere = dependency_names(project.get("dependencies", []))
-    for group in (*groups.values(), *project.get("optional-dependencies", {}).values()):
+    everywhere = dependency_names(project.get("dependencies"))
+    extras = subtable(project, "optional-dependencies")
+    for group in (*groups.values(), *extras.values()):
         everywhere |= dependency_names(group)
     everywhere |= old_dependencies(target, data)
-    tool = data.get("tool", {})
-    lint = tool.get("ruff", {}).get("lint", {})
-    rules = {*lint.get("select", []), *lint.get("extend-select", [])}
-    ignored = {*lint.get("ignore", []), *lint.get("extend-ignore", [])}
-    ty_rules = tool.get("ty", {}).get("rules", {})
+    lint = subtable(data, "tool", "ruff", "lint")
+    rules = {*strings(lint.get("select")), *strings(lint.get("extend-select"))}
+    ignored = {*strings(lint.get("ignore")), *strings(lint.get("extend-ignore"))}
+    ty_rules = subtable(data, "tool", "ty", "rules")
     files = list(project_files(target))
     root = git_root(target)
     nested = root is not None and root != target
@@ -726,7 +758,7 @@ def inspect(target: Path) -> None:
     print(f"Git root: {root or 'none'}")
     print(f"Parent Python project: {parent_project(target) or 'none'}")
     print(f"Python files: {', '.join(python_signs(target)) or 'none'}")
-    backend = data.get("build-system", {}).get("build-backend")
+    backend = subtable(data, "build-system").get("build-backend")
     print(f"Build backend: {backend or 'none'}")
     for name, evidence in dependency_sources(target, data).items():
         print(f"SOURCE   {name}: {', '.join(evidence)}")
@@ -746,7 +778,7 @@ def inspect(target: Path) -> None:
         print(f"REVIEW   {name}: {', '.join(evidence)}")
     for name, commands in old_commands(target).items():
         print(f"REVIEW   {name} uses: {', '.join(commands)}")
-    if dynamic := project.get("dynamic"):
+    if dynamic := strings(project.get("dynamic")):
         print(f"REVIEW   dynamic metadata: {', '.join(dynamic)}")
     for name in find_files(target, RULE_FILES):
         print(f"READ     {name} (its rules can be different from this setup)")
