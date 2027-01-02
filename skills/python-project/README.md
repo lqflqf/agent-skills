@@ -18,6 +18,39 @@ A new project contains these items:
 - **A Git pre-commit hook** runs ruff, ty, and pytest before each commit. A project inside a different Git repository does not get this hook.
 - **`AGENTS.md`** contains the rules for daily work. Most agents read this file in each session. `CLAUDE.md` imports it for Claude Code.
 
+## Results with and without the skill
+
+We gave the same four requests to the same agent, with the skill and without it. Automatic checks then examined the result.
+
+- **Coding agent:** GitHub Copilot CLI 1.0.129
+- **Model:** Claude Opus 5.6
+
+| Request | Without the skill | With the skill |
+|---|---|---|
+| Create a Python CLI | **1 of 8 checks.** One script that gives correct totals. It has no tests, type hints, lockfile, or Git hook. | **8 of 8 checks.** A uv project that gives correct totals. It has tests, type hints, a lockfile, and a Git hook that blocks type errors. |
+| Apply my standard Python setup | **0 of 2 checks.** The agent did not know the setup. It guessed, and changed files without approval. | **2 of 2 checks.** The agent gave a plan, and changed no files before approval. |
+| Add a Dockerfile | **4 of 5 checks.** A multi-stage image that does not run as root. It does not use the official Python image. | **5 of 5 checks.** A multi-stage image that does not run as root. It uses the official `slim` Python image. |
+| Add a Python service to a JavaScript repository | **3 of 3 checks.** An independent uv project. | **3 of 3 checks.** An independent uv project. |
+| **Total** | **8 of 18 checks** | **18 of 18 checks** |
+
+We tested four more tasks only with the skill. They also passed all their checks.
+
+- **Coding agent:** GitHub Copilot CLI 1.0.129
+- **Model:** Claude Opus 5.6
+
+| Task | With the skill |
+|---|---|
+| Apply the setup after approval | 7 of 7 checks |
+| Migrate from Poetry, and keep the locked versions | 10 of 10 checks |
+| Migrate, but do not change Python files | 7 of 7 checks |
+| Add a function to a project that has the setup | 5 of 5 checks. The skill did not load, because it is not necessary for daily work. |
+
+Read these results with care:
+
+- **Most checks examine this setup,** for example uv and the Git hook. A low score without the skill does not mean that the code is incorrect.
+- **The skill uses more AI credits.** The four requests used approximately 25% more credits with the skill.
+- **The test is small.** The table compares one run of each request, and results can change between runs. We did the tests in January 2027. Other agents and models can give different results.
+
 ## Requirements
 
 - Linux or macOS
