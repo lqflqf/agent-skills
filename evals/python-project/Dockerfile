@@ -1,5 +1,5 @@
 # The environment for eval runs. The Copilot CLI binary is mounted from the host.
-FROM ghcr.io/astral-sh/uv:0.14-python3.13-trixie
+FROM ghcr.io/astral-sh/uv:0.14-python3.15-trixie
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ripgrep \
     && rm -rf /var/lib/apt/lists/* \

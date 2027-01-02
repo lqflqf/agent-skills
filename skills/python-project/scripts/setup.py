@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.12"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 """Set up a Python project with uv, ruff, ty, pytest, and a Git pre-commit hook.
