@@ -8,6 +8,8 @@ The tests have three layers. Run all commands from the root of the repository.
 | Trigger evals | Does the skill load only when it is necessary? | Yes |
 | Full evals | Does a usual request give the standard setup? | Yes |
 
+[The Python workflow](../../.github/workflows/python.yml) runs the script tests and the static checks on each pull request, on each push to `main`, and each week. It does not run the evals.
+
 ## Script tests
 
 Run these tests after each change to `scripts/setup.py` or `templates/pre-commit`.
@@ -25,7 +27,7 @@ Run these checks after each change to Python code. The script tests do not exami
 ```bash
 uvx ruff format --check .
 uvx ruff check .
-uvx --with pytest ty check --python-version 3.12 --exclude 'evals/*/fixtures/' .
+uvx --with pytest ty check --python-version 3.15 --exclude 'evals/*/fixtures/' .
 ```
 
 ty ignores the fixtures, because their dependencies are not installed.
