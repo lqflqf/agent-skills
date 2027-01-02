@@ -75,7 +75,7 @@ If uv is already installed, it must be version 0.13.0 or later. Older versions c
    gh skill install lqflqf/agent-skills python-project --scope user --agent github-copilot
    ```
 
-2. Go to an empty directory, and start Copilot CLI:
+2. Go to an empty directory. Then start Copilot CLI:
 
    ```bash
    mkdir bank-report && cd bank-report
@@ -134,7 +134,7 @@ The skill installs ty, but it does not set up a language server. With the ty lan
 
    This step is necessary even if you installed the skill for Copilot CLI. Claude Code uses its own directory.
 
-2. Go to an empty directory, and start a new Claude Code session:
+2. Go to an empty directory. Then start a new Claude Code session:
 
    ```bash
    mkdir bank-report && cd bank-report
@@ -158,7 +158,7 @@ Claude Code loads the skill automatically. To load the skill yourself, start the
    gh skill install lqflqf/agent-skills python-project --scope user --agent <agent>
    ```
 
-3. Start the agent in an empty directory, and tell it what you want. If it does not load the skill, tell it to use the `python-project` skill.
+3. Start the agent in an empty directory. Tell it what you want. If it does not load the skill, tell it to use the `python-project` skill.
 
 **Make sure that your agent reads `AGENTS.md`.** If it does not, it does not know the rules in daily work. For example, Gemini CLI needs this setting in `.gemini/settings.json`:
 
@@ -185,7 +185,7 @@ For daily work, such as a new function or a new package, the skill is not necess
 
 The agent can migrate projects that use pip, `requirements.txt`, Poetry, Pipenv, or `setup.py`. For other tools, such as PDM or conda, the agent writes a plan for your project.
 
-1. Go to the project directory, and start the agent.
+1. Go to the project directory. Then start the agent.
 2. Enter one of the migration prompts in "Examples of prompts".
 3. Read the plan. It gives the changes, the conflicts, the old tools, and the files that the agent will delete.
 4. Accept the plan, or tell the agent what to change.
@@ -194,7 +194,7 @@ The agent keeps the directory layout, the build backend, the Python versions, an
 
 The agent also makes a backup in a temporary directory, and tells you the path. To keep the backup, copy it to a different directory, because your computer can delete temporary files.
 
-**A migration can be partial.** If old code does not pass all the checks, the agent does not start the Git hook, because the hook would block each commit. The agent tells you what work remains. To continue later, enter the same prompt again.
+**A migration can be partial.** If old code does not pass all the checks, the agent does not start the Git hook, because an active hook blocks each commit. The agent tells you what work remains. To continue later, enter the same prompt again.
 
 The skill does not migrate a project to a different framework, database, or Python version.
 
@@ -216,7 +216,7 @@ Git does not copy the hook setting to a clone. Do these steps one time in each c
    git config core.hooksPath
    ```
 
-   If the command prints no value, continue. If it prints `.githooks`, the hook is already active. If it prints a different value, stop, because the next step would turn off the hooks in that directory.
+   If the command prints no value, continue. If it prints `.githooks`, the hook is already active. If it prints a different value, stop. The next step turns off the hooks in that directory.
 
 3. Start the hook:
 
@@ -240,7 +240,7 @@ This command operates only if you installed uv with the official installer. It c
 
 ### ruff and ty
 
-When you create or migrate a project, the agent tells you if ruff or ty is out of date, and asks you before it upgrades them.
+When you create or migrate a project, the agent tells you if ruff or ty is out of date. It asks you before it upgrades them.
 
 To upgrade them yourself:
 
@@ -286,7 +286,7 @@ For a different agent, remove the `python-project` directory from the skills dir
 | Problem | Solution |
 |---|---|
 | The agent does not load the skill. | Start the prompt with `/python-project`, or tell the agent to use the `python-project` skill. |
-| A commit is blocked. | Read the lines that start with `pre-commit:`. Correct the problem, and commit again. |
+| The hook blocks a commit. | Read the lines that start with `pre-commit:`. Correct the problem. Then commit again. |
 | The hook reports staged and unstaged changes. | Stage all the changes in the file, or stash the unstaged changes. |
 | The hook reports that `uv.lock` is out of date. | Run `uv lock`. Then stage `uv.lock`. |
 | CI finds ruff or ty errors that the hook does not find. | CI can use newer versions. Do the steps in "Upgrade uv, ruff, and ty". |

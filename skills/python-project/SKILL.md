@@ -16,7 +16,7 @@ This skill gives a new or an existing Python project a standard setup, so that t
 | Migrate, convert, or move an existing project to this setup, or apply the setup to it | "Migrate a Project" below |
 | A Dockerfile, or a container for a Python project | [Docker](./references/docker.md) |
 
-If the user asks for a new project, but the directory already contains Python files, ask which procedure the user wants.
+If the user asks for a new project, but the directory contains Python files, ask which procedure to use.
 
 Do not use this skill for daily work in a project that has the setup. The `AGENTS.md` file of the project gives those rules. Do not use it to change the framework, the database, or the Python version of a project.
 
@@ -67,22 +67,22 @@ Python is not necessary, because uv installs it. The `new` command installs ruff
 
 Read [the migration procedure](./references/migrate.md) before you start. It has these stages:
 
-1. Inspect the project. Do not change files, and do not run its code.
-2. Give the user a plan, and then **stop**. Do not change files until the user accepts the plan. This rule also applies when the user asks you to migrate the project or to apply the setup.
+1. Inspect the project. Do not change files. Do not run its code.
+2. Give the user a plan. Then **stop**. Do not change files until the user accepts the plan. This rule also applies when the user asks you to migrate the project or to apply the setup.
 3. Convert the packaging in a copy of the project. Keep the dependencies, the versions, and the build backend.
-4. Apply the setup, and verify it in a new environment. Then delete the old files.
-5. Start the Git hook only if all the checks pass. If not, tell the user that the migration is partial, and give the work that remains.
+4. Apply the setup. Verify it in a new environment. Then delete the old files.
+5. Start the Git hook only if all the checks pass. If not, tell the user that the migration is partial. Give the work that remains.
 
 ## Gotchas
 
 - **Do not add ruff or ty to the project.** They are global tools. The Git hook finds them in the uv tool directory.
 - **An old uv cannot install a new Python.** Each version of uv contains a fixed list of Python versions. The script needs the stable Python 3.15, which is not in the list before uv 0.13.0. If uv does not find a version that the user asks for, a newer uv can have it. Ask the user before you upgrade uv.
-- **Do not upgrade ruff or ty without approval.** All the projects of the user share them, so a new version can block commits in other projects. If the user accepts, run `uv tool upgrade ruff ty`. If the version does not change, the user pinned it. Keep the pin, and tell the user.
+- **Do not upgrade ruff or ty without approval.** All the projects of the user share them, so a new version can block commits in other projects. If the user accepts, run `uv tool upgrade ruff ty`. If the version does not change, the user pinned it. Keep the pin. Tell the user about it.
 - **Do not write the setup files of a new project yourself.** The script creates them, and it does not replace files that exist.
 - **Put project rules in `AGENTS.md`, not in `CLAUDE.md`.** `CLAUDE.md` only imports it for Claude Code, so that all agents share one file.
 - **Some agents do not read `AGENTS.md` automatically.** If you are one of them, tell the user which setting is necessary. For Gemini CLI, it is `{"context": {"fileName": ["AGENTS.md", "GEMINI.md"]}}` in `.gemini/settings.json`.
 - **Do not create or migrate a project in a uv workspace.** All the members share one lockfile and one environment, thus a change to one project changes the others. The script stops with code 3, also with `--nested`.
 - **Do not use the Python of the system.** `python-preference = "only-managed"` in `pyproject.toml` makes uv install the version in `.python-version`.
 - **ty does not add type hints.** It accepts a function without type hints. Write the hints yourself. The ruff `ANN` rules find the missing hints.
-- **Git does not copy the hook setting to a clone.** In each clone, run `uv run --script <skill-dir>/scripts/setup.py activate <project-dir>` one time. Do not do this after a partial migration, or for a project inside a different repository, because these have no hook.
+- **Git does not copy the hook setting to a clone.** In each clone, run `uv run --script <skill-dir>/scripts/setup.py activate <project-dir>` one time. Do not do this after a partial migration, or for a project inside a different repository. These projects have no hook.
 - **Add a local project with `uv add --no-workspace --editable <path>`.** Without `--no-workspace`, uv changes a project into a workspace if the path is below it.

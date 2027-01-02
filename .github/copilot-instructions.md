@@ -51,6 +51,7 @@ Agents see only `name` and `description` when deciding whether to load a skill. 
 ## Body
 
 - Include only what an agent would otherwise get wrong or not know: internal conventions, non-obvious defaults, version quirks, domain workflows. Leave out general language and library knowledge.
+- Write skills and README files in ASD-STE100 Simplified Technical English: active voice, one instruction per sentence, one term for each meaning, and sentences of at most 20 words for instructions or 25 words for descriptive text.
 - Use imperative mood and exact commands.
 - Use numbered steps only when order matters. For open-ended work such as debugging or review, give decision criteria instead.
 - Don't hardcode absolute paths, line numbers, or details of a single project. Describe how to find them.
@@ -88,10 +89,11 @@ Publishing creates a GitHub release. Do it only when the user asks, after the ch
 
 ```bash
 gh skill publish --dry-run
-gh skill publish --tag v1.0.0
+gh skill publish --tag v2027.1.2
 ```
 
-- One tag covers every skill in the repository. Use semver: major for renamed, removed, or incompatible skills; minor for new skills or capabilities; patch for fixes.
+- One tag covers every skill in the repository, so use the release date rather than semver: `vYYYY.M.D` without leading zeros, such as `v2027.1.2`. For another release on the same day, add a suffix: `v2027.1.2-2`.
+- **A date doesn't show breaking changes, so the release notes must.** After publishing, group the notes by skill and mark renamed, removed, or incompatible skills as **Breaking**, with the migration steps: `gh release edit <tag> --notes-file <file>`.
 - **Changes reach users only after a new release.** Once any release exists, `gh skill install` uses the latest one rather than the default branch.
 - **Treat a skill's name as its public identifier.** Renaming it breaks existing install commands and updates, so confirm with the user first.
 

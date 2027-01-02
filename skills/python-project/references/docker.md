@@ -2,9 +2,9 @@
 
 Use this procedure to add a Docker image to a Python project that uses uv. The image uses two stages and an official `slim` Python image.
 
-If the user asks only for a review or an explanation, do not change files and do not build the image.
+If the user asks only for a review or an explanation, do not change files or build the image.
 
-**Do not use this procedure for a project in a uv workspace.** The Dockerfile needs `uv.lock` in the project directory, but a workspace keeps it in the workspace root. Tell the user, and stop.
+**Do not use this procedure for a project in a uv workspace.** The Dockerfile needs `uv.lock` in the project directory, but a workspace keeps it in the workspace root. Tell the user. Then stop.
 
 ## Add the Docker files
 
@@ -15,14 +15,14 @@ If the user asks only for a review or an explanation, do not change files and do
    - `UV_IMAGE`: use the version from `uv --version`.
    - `CMD`: use a command from `[project.scripts]`, or the start command of the server.
 4. For a server, add `EXPOSE <port>`. Make the server listen on `0.0.0.0`, not on `127.0.0.1`.
-5. Build the image and start it one time:
+5. Build the image. Then start it one time:
 
    ```bash
    docker build -t <name> .
    docker run --rm <name>
    ```
 
-   For a server, publish the port and send one request. Then stop the container.
+   For a server, publish the port. Send one request to it. Then stop the container.
 6. Make sure that the output is correct. Tell the user the image size.
 
 If Docker is not available, tell the user that you did not test the image.
@@ -60,7 +60,7 @@ Use this section only if `.python-version` contains `t` or `+freethreaded`, for 
    COPY --from=builder /python /python
    ```
 
-Start the container with `python -c "import sys; print(sys._is_gil_enabled())"`, and import the dependencies in the same command. If the result is `True`, a package does not support free-threading and started the GIL again. Tell the user.
+Start the container with `python -c "import sys; print(sys._is_gil_enabled())"`. Import the dependencies in the same command. If the result is `True`, a package does not support free-threading and started the GIL again. Tell the user.
 
 ## Projects without a package
 
@@ -78,6 +78,6 @@ Recommend that the user adds a build system. If the user does not agree, change 
 |---|---|
 | uv finds no Python interpreter in the builder | The version in `.python-version` and the version of `PYTHON_IMAGE` are different, or `UV_PYTHON_PREFERENCE=only-system` is missing. |
 | The build cannot find `README.md` or a license file | `.dockerignore` excludes a file that `pyproject.toml` uses. Remove that line. |
-| `uv sync --locked` fails | `uv.lock` is out of date. Run `uv lock`, and then build again. |
+| `uv sync --locked` fails | `uv.lock` is out of date. Run `uv lock`. Then build again. |
 | A shared library (`.so`) is missing when the container starts | Install the runtime library in the last stage. |
 | The application cannot write files | The container does not run as root. Use a volume, or make a directory that user 10001 can write to. |
