@@ -108,11 +108,18 @@ OLD_COMMANDS = re.compile(
 )
 # Most agents read AGENTS.md. Claude Code always reads CLAUDE.md, which imports it.
 CLAUDE_IMPORT = "@AGENTS.md"
-RULE_FILES = (
-    "AGENTS.md",
+# Agents can load these files together with AGENTS.md.
+INSTRUCTION_FILES = (
     "CLAUDE.md",
     "GEMINI.md",
+    ".claude/CLAUDE.md",
+    ".claude/rules/**/*.md",
     ".github/copilot-instructions.md",
+    ".github/instructions/**/*.instructions.md",
+)
+RULE_FILES = (
+    "AGENTS.md",
+    *INSTRUCTION_FILES,
     "ruff.toml",
     ".ruff.toml",
     "ty.toml",
@@ -432,6 +439,29 @@ def claude_reads_rules(path: Path) -> bool:
     )
 
 
+def find_files(target: Path, patterns: tuple[str, ...]) -> list[str]:
+    return [
+        str(path.relative_to(target))
+        for pattern in patterns
+        for path in sorted(target.glob(pattern))
+        if path.is_file()
+    ]
+
+
+def other_instructions(target: Path) -> list[str]:
+    """Return the instruction files that can contain rules different from AGENTS.md.
+
+    Omit a file that is empty, only imports AGENTS.md, or is a link to it.
+    """
+    return [
+        name
+        for name in find_files(target, INSTRUCTION_FILES)
+        if not (target / name).samefile(target / "AGENTS.md")
+        and (target / name).read_text(errors="replace").strip()
+        not in ("", CLAUDE_IMPORT)
+    ]
+
+
 def add_ignored_files(gitignore: Path) -> None:
     """Add the necessary entries. `uv init` does not change a .gitignore that exists."""
     text = gitignore.read_text() if gitignore.exists() else ""
@@ -519,6 +549,12 @@ def new(args: argparse.Namespace) -> None:
         print("ACTION: add the rules below to AGENTS.md")
     if not claude_reads_rules(target / "CLAUDE.md"):
         print(f"ACTION: add this line to CLAUDE.md: {CLAUDE_IMPORT}")
+    if others := other_instructions(target):
+        print(
+            f"ACTION: read {', '.join(others)}. Agents can load these files together "
+            "with AGENTS.md. If a rule in them does not agree with the rules below, "
+            "ask the user which rule to keep before you change a file."
+        )
     for effect in parent_effects(target):
         print(f"ACTION: {effect}")
     print("\nObey these rules in this project:\n")
@@ -712,9 +748,8 @@ def inspect(target: Path) -> None:
         print(f"REVIEW   {name} uses: {', '.join(commands)}")
     if dynamic := project.get("dynamic"):
         print(f"REVIEW   dynamic metadata: {', '.join(dynamic)}")
-    for name in RULE_FILES:
-        if (target / name).is_file():
-            print(f"READ     {name} (its rules can be different from this setup)")
+    for name in find_files(target, RULE_FILES):
+        print(f"READ     {name} (its rules can be different from this setup)")
 
 
 def main() -> None:

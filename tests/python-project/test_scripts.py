@@ -224,6 +224,24 @@ def test_new_keeps_agent_files_and_gives_the_actions(
     assert "uv add <package>" in result.stdout
 
 
+def test_new_reports_other_instruction_files(tmp_path: Path, setup: Run) -> None:
+    github = tmp_path / ".github"
+    (github / "instructions").mkdir(parents=True)
+    (github / "copilot-instructions.md").write_text("Use pip.\n")
+    (github / "instructions/tests.instructions.md").write_text("Use unittest.\n")
+    (tmp_path / "CLAUDE.md").write_text("@AGENTS.md\n\nUse pip.\n")
+    (tmp_path / "GEMINI.md").symlink_to("AGENTS.md")
+
+    result = setup("new", ".", "--name", "demo", cwd=tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert (
+        "ACTION: read CLAUDE.md, .github/copilot-instructions.md, "
+        ".github/instructions/tests.instructions.md. "
+    ) in result.stdout
+    assert (github / "copilot-instructions.md").read_text() == "Use pip.\n"
+
+
 def test_new_ignores_a_skill_in_the_project(
     tmp_path: Path, run: Run, env: dict[str, str]
 ) -> None:
