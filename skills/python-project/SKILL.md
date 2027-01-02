@@ -51,13 +51,13 @@ Python is not necessary, because uv installs it. The `new` command installs ruff
    |---|---|---|
    | 0 | The project is complete. | Continue with step 3. |
    | 1 | A command failed. | Correct the cause. Then run the same command again. |
-   | 3 | The directory contains Python files, or is inside a different project. | For Python files, use "Migrate a Project". For a different project, read [nested projects](./references/nested-and-hooks.md). |
+   | 3 | The directory contains Python files, is inside a different project, or is in a uv workspace. | For Python files, use "Migrate a Project". For the other causes, read [nested projects](./references/nested-and-hooks.md). |
    | 4 | The project is complete, but the Git hook is not active. | Read [Git hook conflicts](./references/nested-and-hooks.md). |
 
 3. Do each `ACTION` that the script prints. Obey the rules that it prints. They apply to all the code that you write in this project.
 4. Write the code and the tests that the user asked for. Replace the example code and the example test.
 5. Write a description in `pyproject.toml` and in `README.md`.
-6. Run `.githooks/pre-commit`. In a nested project, run the checks from `AGENTS.md`. Correct all failures.
+6. Run `.githooks/pre-commit`. If the script did not add it, run the checks from `AGENTS.md`. Correct all failures.
 7. Tell the user the result. Do not commit unless the user asks.
 
 ## Migrate a Project
@@ -76,6 +76,7 @@ Read [the migration procedure](./references/migrate.md) before you start. It has
 - **Do not write the setup files of a new project yourself.** The script creates them, and it does not replace files that exist.
 - **Put project rules in `AGENTS.md`, not in `CLAUDE.md`.** `CLAUDE.md` only imports it for Claude Code, so that all agents share one file.
 - **Some agents do not read `AGENTS.md` automatically.** If you are one of them, tell the user which setting is necessary. For Gemini CLI, it is `{"context": {"fileName": ["AGENTS.md", "GEMINI.md"]}}` in `.gemini/settings.json`.
+- **Do not create or migrate a project in a uv workspace.** All the members share one lockfile and one environment, thus a change to one project changes the others. The script stops with code 3, also with `--nested`.
 - **Do not use the Python of the system.** `python-preference = "only-managed"` in `pyproject.toml` makes uv install the version in `.python-version`.
 - **ty does not add type hints.** It accepts a function without type hints. Write the hints yourself. The ruff `ANN` rules find the missing hints.
 - **Git does not copy the hook setting to a clone.** In each clone, run `uv run --script <skill-dir>/scripts/setup.py activate <project-dir>` one time. Do not do this after a partial migration.

@@ -5,10 +5,32 @@
 The script stops if the location of a new project is inside a different Git repository or Python project. Ask the user to select one option:
 
 - **A different location.** Run `new` again with the new path.
-- **An independent project at this location.** Run `new` with `--nested`. The script does not change the parent project, and it does not add a Git hook.
-- **A member of the parent uv workspace.** Do not use the script, because it stops with code 3 at this location. Run `uv init --managed-python --package <project-dir>`. This command changes the `pyproject.toml` file of the parent. uv reads `python-preference` only from the root of the workspace.
+- **An independent project at this location.** Run `new` with `--nested`. The script does not change the parent project. If the location is inside a Git repository, the script does not add a Git hook.
 
-A Git hook applies to the full repository. Do not add one for a nested project unless the user asks for it. Do not add the rule about `core.hooksPath` to the `AGENTS.md` file of a nested project, because it can stop the hooks of the repository.
+A Git hook applies to the full repository. Do not add one for a project inside a repository unless the user asks for it. Do not add the rule about `core.hooksPath` to the `AGENTS.md` file of such a project, because it can stop the hooks of the repository.
+
+### The repository uses the hook of this skill
+
+The hook of the repository also runs ruff and ty on the nested project. ty uses the environment of the parent, so it cannot find the packages of the nested project, and the hook blocks each commit. The hook does not run the tests of the nested project.
+
+Recommend that the user excludes the nested project in the `pyproject.toml` file of the parent. Do not change this file without approval. Merge these settings with the tables that exist:
+
+```toml
+[tool.ruff]
+extend-exclude = ["<path-of-nested-project>"]
+
+[tool.ty.src]
+exclude = ["<path-of-nested-project>"]
+```
+
+Tell the user that no hook then checks the nested project. Its checks must run manually or in CI.
+
+## uv workspaces
+
+This skill does not support uv workspaces. If the script prints `UNSUPPORTED`, the location is a workspace, a member, or a different directory below the workspace root. Do not create or migrate the project manually with this setup, and do not remove the workspace. Tell the user the cause, and ask the user to select one option:
+
+- **A location outside the workspace.** Use this skill there.
+- **The conventions of the workspace.** Stop using this skill, and do the work as the workspace does it now.
 
 ## Git hook conflicts
 

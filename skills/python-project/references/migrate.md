@@ -13,13 +13,14 @@ uv run --script <skill-dir>/scripts/setup.py inspect <project-dir>
 uvx ruff check --isolated --no-cache --select ANN --ignore ANN401 --statistics <project-dir>
 ```
 
+If the first command stops with code 3, the project is in a uv workspace. Do not migrate it. Read [uv workspaces](./nested-and-hooks.md), and do not continue with this procedure.
+
 The second command counts the missing type hints. Use the lines of the report as follows:
 
 | Line | Action |
 |---|---|
 | `SOURCE` | Select the conversion in "Convert the packaging". If more than one source defines the dependencies, find which one the project uses. If this is not clear, ask the user. |
 | `PROJECT` | This directory can be another project. If there is more than one project, ask the user which one to migrate. |
-| `Parent uv workspace` | The parent has the lockfile of this project. Include each change to the parent in the plan. Do the conversion in a copy of the full workspace. |
 | `MISSING` | Recommend this change. |
 | `CONFLICT` | Read [Git hook conflicts](./nested-and-hooks.md). Include the solution in the plan. |
 | `REVIEW` | An old tool or command. Recommend a change for it. |
@@ -95,7 +96,7 @@ Do this step in `$work/after`. Some commands delete the old files.
 Do this step for all sources. Do not upgrade Python.
 
 1. If there is no `.python-version`, find the version that the project uses now, for example in the CI files, the Dockerfile, or the old environment. Then run `uv python pin <version>`. If you cannot find it, ask the user.
-2. Add this table to `pyproject.toml`. If `uv.toml` exists, add the setting there, because uv then ignores `[tool.uv]`. In a workspace, change the root.
+2. Add this table to `pyproject.toml`. If `uv.toml` exists, add the setting there, because uv then ignores `[tool.uv]`.
 
    ```toml
    [tool.uv]

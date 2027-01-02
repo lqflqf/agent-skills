@@ -256,23 +256,72 @@ def test_new_in_a_repository_requires_a_decision(
     assert "core.hooksPath" not in rules
 
 
-def test_new_does_not_change_a_parent_workspace(tmp_path: Path, setup: Run) -> None:
+def test_new_below_a_python_project_without_git_has_its_own_hook(
+    tmp_path: Path, run: Run, setup: Run
+) -> None:
     (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "parent"\nversion = "1"\nrequires-python = ">=3.12"\n'
-        '[tool.uv.workspace]\nmembers = ["services/*"]\nexclude = ["services/old"]\n'
+        '[project]\nname = "parent"\nversion = "1"\n'
     )
     before = snapshot(tmp_path)
 
-    result = setup("new", "services/report", "--nested", cwd=tmp_path)
+    result = setup("new", "service", cwd=tmp_path)
 
     assert result.returncode == 3
+    assert "no Git hook" not in result.stderr
     assert snapshot(tmp_path) == before
 
-    result = setup("new", "services/old", "--nested", cwd=tmp_path)
+    result = setup("new", "service", "--nested", cwd=tmp_path)
 
     assert result.returncode == 0, result.stderr
-    assert (tmp_path / "services/old/uv.lock").is_file()
-    assert not (tmp_path / "uv.lock").exists()
+    assert hooks_path(run, tmp_path / "service") == ".githooks"
+    assert "core.hooksPath" in (tmp_path / "service/AGENTS.md").read_text()
+
+
+def test_nested_project_in_a_repository_with_our_hook(
+    project: Path, run: Run, setup: Run
+) -> None:
+    result = setup("new", "services/report", "--nested", cwd=project)
+
+    assert result.returncode == 0, result.stderr
+    assert f"ACTION: the Git hook of {project} also checks" in result.stdout
+    run("git", "config", "core.hooksPath", ".githooks", cwd=project)
+    code, output = commit_all(run, project)
+    assert code != 0
+    assert "FAILED: uv run --no-sync ty check" in output
+
+    # The solution in references/nested-and-hooks.md.
+    with (project / "pyproject.toml").open("a") as file:
+        file.write(
+            '[tool.ruff]\nextend-exclude = ["services/report"]\n'
+            '[tool.ty.src]\nexclude = ["services/report"]\n'
+        )
+    code, output = commit_all(run, project)
+    assert code == 0, output
+
+
+@pytest.mark.parametrize(
+    ("workspace", "location"),
+    [
+        ("", "."),
+        ("members = ['services/*']", "services/report"),
+        ("members = ['./services/*']", "services/report"),
+        ("members = ['services/*']\nexclude = ['services/old']", "services/old"),
+    ],
+    ids=["root", "member", "relative-pattern", "excluded"],
+)
+def test_a_uv_workspace_is_not_supported(
+    tmp_path: Path, setup: Run, workspace: str, location: str
+) -> None:
+    (tmp_path / "pyproject.toml").write_text(f"[tool.uv.workspace]\n{workspace}\n")
+    (tmp_path / location).mkdir(parents=True, exist_ok=True)
+    before = snapshot(tmp_path)
+
+    for command in (["new", "--nested"], ["inspect"]):
+        result = setup(*command, location, cwd=tmp_path)
+
+        assert result.returncode == 3
+        assert f"is in the uv workspace {tmp_path}" in result.stderr
+        assert snapshot(tmp_path) == before
 
 
 def test_new_keeps_a_different_hook(tmp_path: Path, run: Run, setup: Run) -> None:
@@ -392,37 +441,15 @@ def test_inspect_finds_rules_that_are_off(tmp_path: Path, setup: Run) -> None:
     assert "OK       pytest-cov in the dev group" in report
 
 
-@pytest.mark.parametrize(
-    ("files", "expected"),
-    [
-        (
-            {
-                "pyproject.toml": "[tool.uv]\npython-preference = 'only-managed'\n",
-                "uv.toml": "python-preference = 'system'\n",
-            },
-            {"MISSING .python-version", "MISSING Python managed by uv"},
-        ),
-        (
-            {
-                "../pyproject.toml": "[tool.uv]\npython-preference = 'only-managed'\n"
-                "[tool.uv.workspace]\nmembers = ['app']\n",
-                "../.python-version": "3.13\n",
-                "pyproject.toml": "[project]\nname = 'app'\n",
-            },
-            {"OK .python-version", "OK Python managed by uv"},
-        ),
-    ],
-    ids=["uv-toml-has-priority", "workspace-root"],
-)
-def test_inspect_finds_who_manages_python(
-    tmp_path: Path, setup: Run, files: dict[str, str], expected: set[str]
-) -> None:
-    app = tmp_path / "app"
-    app.mkdir()
-    for name, content in files.items():
-        (app / name).write_text(content)
+def test_inspect_gives_priority_to_uv_toml(tmp_path: Path, setup: Run) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.uv]\npython-preference = 'only-managed'\n"
+    )
+    (tmp_path / "uv.toml").write_text("python-preference = 'system'\n")
 
-    assert expected <= set(report_lines(setup, app))
+    report = report_lines(setup, tmp_path)
+
+    assert "MISSING Python managed by uv" in report
 
 
 def report_lines(setup: Run, project: Path) -> list[str]:
@@ -523,9 +550,7 @@ def test_inspect_separates_the_projects_of_a_repository(
     service.mkdir(parents=True)
     (service / "pyproject.toml").write_text("[project]\nname = 'api'\n")
     (service / "setup.cfg").write_text("")
-    (tmp_path / "pyproject.toml").write_text(
-        "[tool.uv.workspace]\nmembers = ['services/*']\n"
-    )
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'parent'\n")
     (tmp_path / "jobs").mkdir()
     (tmp_path / "jobs/requirements.txt").write_text("idna\n")
 
@@ -535,7 +560,7 @@ def test_inspect_separates_the_projects_of_a_repository(
     assert root_report.count("PROJECT services/api (can be another project)") == 1
     assert "PROJECT jobs (can be another project)" in root_report
     assert "MISSING Git hook active" in root_report
-    assert f"Parent uv workspace: {tmp_path}" in service_report
+    assert f"Parent Python project: {tmp_path}" in service_report
     assert not any("Git hook active" in line for line in service_report)
     assert any(line.startswith("SKIPPED Git hook") for line in service_report)
 

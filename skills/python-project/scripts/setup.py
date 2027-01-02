@@ -14,7 +14,8 @@ Dependencies: uv and git. The script uses only the Python standard library.
 Network: `new` downloads packages from PyPI, and Python if uv did not install it before.
 
 Exit codes: 0 = complete, 1 = error, 2 = incorrect arguments,
-3 = a user decision is necessary and nothing changed, 4 = the Git hook is not active.
+3 = a user decision is necessary or the location is not supported, and nothing
+changed, 4 = the Git hook is not active.
 """
 
 from __future__ import annotations
@@ -250,25 +251,24 @@ def python_signs(target: Path) -> list[str]:
     return list(dict.fromkeys(signs))[:5]
 
 
-def parent_workspace(target: Path) -> Path | None:
-    """Return the uv workspace that includes target as a member."""
-    for parent in target.parents:
-        pyproject = parent / "pyproject.toml"
+def refuse_workspace(target: Path) -> None:
+    """Stop if target is in a uv workspace, which shares one lockfile.
+
+    Do not compare target with the members. An incorrect result would let uv
+    change the lockfile and the environment of the workspace.
+    """
+    for root in (target, *target.parents):
+        pyproject = root / "pyproject.toml"
         if not pyproject.is_file():
             continue
-        workspace = (
-            read_toml(pyproject).get("tool", {}).get("uv", {}).get("workspace", {})
-        )
-        path = target.relative_to(parent).as_posix()
-
-        def matches(patterns: list[str], path: str = path) -> bool:
-            return any(fnmatch.fnmatch(path, item.rstrip("/")) for item in patterns)
-
-        if matches(workspace.get("members", [])) and not matches(
-            workspace.get("exclude", [])
-        ):
-            return parent
-    return None
+        if "workspace" in read_toml(pyproject).get("tool", {}).get("uv", {}):
+            stop(
+                f"UNSUPPORTED: {target} is in the uv workspace {root}\n"
+                "Nothing changed. This setup does not support uv workspaces, and "
+                "--nested does not change that. Ask the user to select a location "
+                "outside the workspace, or to use the conventions of the workspace.",
+                3,
+            )
 
 
 def is_our_hook(path: Path) -> bool:
@@ -377,6 +377,7 @@ def new(args: argparse.Namespace) -> None:
     target: Path = args.dir
     uv = find_uv()
     progress = target / PROGRESS_FILE
+    refuse_workspace(target)
     signs = python_signs(target)
     if signs and not progress.exists():
         stop(
@@ -384,24 +385,18 @@ def new(args: argparse.Namespace) -> None:
             "Nothing changed. Use the migration procedure.",
             3,
         )
-    if workspace := parent_workspace(target):
-        stop(
-            f"DECISION: {target} is a member of the uv workspace {workspace}\n"
-            "Nothing changed. Use the procedure for nested projects.",
-            3,
-        )
     root = git_root(target)
-    parents = []
-    if root and root != target:
-        parents.append(f"- Git repository: {root}")
+    in_repository = root is not None and root != target
+    parents = [f"- Git repository: {root}"] if in_repository else []
     if parent := parent_project(target):
         parents.append(f"- Python project: {parent}")
     if parents and not args.nested:
         details = "\n".join(parents)
+        effect = " The script then adds no Git hook." if in_repository else ""
         stop(
             f"DECISION: {target} is inside:\n{details}\n"
             "Nothing changed. If the user accepts a project at this location, "
-            "use --nested. The script then adds no Git hook.",
+            f"use --nested.{effect}",
             3,
         )
 
@@ -415,7 +410,7 @@ def new(args: argparse.Namespace) -> None:
         command += ["--python", args.python] if args.python else []
         run(*command, str(target))
     hook = target / HOOKS_DIR / "pre-commit"
-    if not parents and not hook.exists():
+    if not in_repository and not hook.exists():
         write_if_missing(hook, (TEMPLATES / "pre-commit").read_text())
         hook.chmod(0o755)
 
@@ -425,7 +420,7 @@ def new(args: argparse.Namespace) -> None:
             file.write(TOOL_CONFIG)
     add_ignored_files(target / ".gitignore")
     rules = (TEMPLATES / "AGENTS.md").read_text()
-    if parents or hook_conflicts(target):
+    if in_repository or hook_conflicts(target):
         # This rule would stop the hooks that the repository uses now.
         lines = rules.splitlines(keepends=True)
         rules = "".join(line for line in lines if "core.hooksPath" not in line)
@@ -452,8 +447,13 @@ def new(args: argparse.Namespace) -> None:
     print("\nObey these rules in this project:\n")
     print(rules.strip())
     print()
-    if parents:
-        print("Git hook: not added, because the project is nested")
+    if root and in_repository:
+        print("Git hook: not added, because the project is inside a repository")
+        if is_our_hook(root / HOOKS_DIR / "pre-commit"):
+            print(
+                f"ACTION: the Git hook of {root} also checks this project, and can "
+                "block commits. Read the procedure for nested projects."
+            )
     else:
         activate(target)
 
@@ -552,11 +552,10 @@ def old_commands(target: Path) -> dict[str, list[str]]:
 
 
 def python_checks(target: Path) -> dict[str, bool]:
-    """Return the checks of the Python version. uv reads a workspace from its root."""
-    root = parent_workspace(target) or target
+    """Return the checks of the Python version."""
     # If uv.toml exists, uv ignores the [tool.uv] table.
-    config = root / "uv.toml"
-    pyproject = root / "pyproject.toml"
+    config = target / "uv.toml"
+    pyproject = target / "pyproject.toml"
     if config.is_file():
         settings = read_toml(config)
     elif pyproject.is_file():
@@ -564,9 +563,7 @@ def python_checks(target: Path) -> dict[str, bool]:
     else:
         settings = {}
     return {
-        ".python-version": any(
-            (path / ".python-version").is_file() for path in (target, root)
-        ),
+        ".python-version": (target / ".python-version").is_file(),
         "Python managed by uv": settings.get("python-preference") == "only-managed",
     }
 
@@ -575,6 +572,7 @@ def inspect(target: Path) -> None:
     """Print the differences from the standard setup. Change nothing."""
     if not target.is_dir():
         stop(f"ERROR: {target} is not a directory.")
+    refuse_workspace(target)
     pyproject = target / "pyproject.toml"
     data = read_toml(pyproject) if pyproject.is_file() else {}
     project = data.get("project", {})
@@ -616,7 +614,6 @@ def inspect(target: Path) -> None:
     print(f"Project: {target}")
     print(f"Git root: {root or 'none'}")
     print(f"Parent Python project: {parent_project(target) or 'none'}")
-    print(f"Parent uv workspace: {parent_workspace(target) or 'none'}")
     print(f"Python files: {', '.join(python_signs(target)) or 'none'}")
     backend = data.get("build-system", {}).get("build-backend")
     print(f"Build backend: {backend or 'none'}")

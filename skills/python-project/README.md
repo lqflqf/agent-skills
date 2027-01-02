@@ -15,7 +15,7 @@ A new project contains these items:
 - **uv** installs Python, manages the packages, and runs the code. The project does not use the Python of your system.
 - **pytest** and **pytest-cov** are in the `dev` group.
 - **ruff** and **ty** are global tools. They are not in the project.
-- **A Git pre-commit hook** runs ruff, ty, and pytest before each commit. A project inside a different repository or Python project does not get this hook.
+- **A Git pre-commit hook** runs ruff, ty, and pytest before each commit. A project inside a different Git repository does not get this hook.
 - **`AGENTS.md`** contains the rules for daily work. Most agents read this file in each session. `CLAUDE.md` imports it for Claude Code.
 
 ## Requirements
@@ -26,6 +26,11 @@ A new project contains these items:
 - GitHub Copilot CLI, Claude Code, or a different agent that `gh skill` supports
 
 The agent installs uv, ruff, and ty if they are missing. uv installs Python.
+
+## Limitations
+
+- **The skill does not create or migrate projects in a uv workspace, or add a Dockerfile to them.** The members of a workspace share one lockfile and one environment. The skill stops, and changes nothing. This also applies to directories that the workspace excludes.
+- **The skill can create an independent project inside a different repository,** for example a Python service in a JavaScript repository. The agent asks you first. The checks of this project do not run automatically before a commit.
 
 ## Use the skill with GitHub Copilot CLI
 

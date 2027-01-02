@@ -4,6 +4,8 @@ Use this procedure to add a Docker image to a Python project that uses uv. The i
 
 If the user asks only for a review or an explanation, do not change files and do not build the image.
 
+**Do not use this procedure for a project in a uv workspace.** The Dockerfile needs `uv.lock` in the project directory, but a workspace keeps it in the workspace root. Tell the user, and stop.
+
 ## Add the Docker files
 
 1. Make sure that `uv.lock` exists and that `pyproject.toml` contains a `[build-system]` table. If there is no `[build-system]` table, read "Projects without a package" below.
