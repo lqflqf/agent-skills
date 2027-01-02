@@ -193,6 +193,45 @@ def test_new_continues_after_an_interruption(
     assert (repo / "demo/uv.lock").is_file()
 
 
+def test_new_continues_after_a_failure_in_the_report(
+    tmp_path: Path, run: Run, setup: Run
+) -> None:
+    args = ("new", "caf\u00e9", "--name", "demo")
+    project = tmp_path / "caf\u00e9"
+    failed = setup(*args, cwd=tmp_path, PYTHONIOENCODING="ascii")
+    assert failed.returncode == 1
+    assert "UnicodeEncodeError" in failed.stderr
+    assert (project / "uv.lock").is_file()
+
+    result = setup(*args, cwd=tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert hooks_path(run, project) == ".githooks"
+    assert not (project / ".python-project-setup").exists()
+
+
+@pytest.mark.usefixtures("base_project")  # It installs the global tools.
+def test_new_explains_how_to_continue_after_a_partial_uv_init(
+    tmp_path: Path, setup: Run
+) -> None:
+    (tmp_path / ".python-project-setup").touch()
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text('[project]\nname = "demo"\nversion = "0.1.0"\n')
+    before = snapshot(tmp_path)
+    args = ("new", ".", "--name", "demo")
+
+    failed = setup(*args, cwd=tmp_path)
+
+    assert failed.returncode == 1
+    assert f"ERROR: {pyproject} exists, but src/ contains no package" in failed.stderr
+    assert snapshot(tmp_path) == before
+
+    pyproject.unlink()
+    result = setup(*args, cwd=tmp_path)
+
+    assert result.returncode == 0, result.stderr
+
+
 def test_new_keeps_files_of_an_empty_github_repository(
     tmp_path: Path, run: Run, setup: Run
 ) -> None:
@@ -381,6 +420,7 @@ def test_new_keeps_a_different_hook(tmp_path: Path, run: Run, setup: Run) -> Non
     assert hook.stat().st_mode == mode
     assert hooks_path(run, tmp_path) == ""
     assert "core.hooksPath" not in (tmp_path / "AGENTS.md").read_text()
+    assert not (tmp_path / ".python-project-setup").exists()
 
 
 PARENT = '[project]\nname = "parent"\nversion = "1"\nrequires-python = ">={}"\n'
@@ -425,8 +465,9 @@ def test_parent_pytest_and_dependency_on_a_nested_project(
         ("[tool.pytest.ini_options]\ntestpaths = ['.']", True),
         ("[tool.pytest.ini_options]\ntestpaths = ['services/*/tests']", True),
         ("[tool.pytest.ini_options]\ntestpaths = ['missing']", True),
+        ("[tool.pytest.ini_options]\ntestpaths = 1", True),
     ],
-    ids=["none", "list", "string", "native", "root", "glob", "missing"],
+    ids=["none", "list", "string", "native", "root", "glob", "missing", "number"],
 )
 def test_inspect_reports_if_the_parent_pytest_collects_the_tests(
     tmp_path: Path, setup: Run, config: str, collects: bool
@@ -490,9 +531,11 @@ def test_hooks_that_are_in_use_stay_active(
     assert hooks_path(run, project) == before
 
 
+@pytest.mark.parametrize("mode", [0o755, 0o644], ids=["active", "not-executable"])
 def test_activate_keeps_the_hooks_of_other_worktrees(
-    project: Path, run: Run, setup: Run
+    project: Path, run: Run, setup: Run, mode: int
 ) -> None:
+    (project / HOOK).chmod(mode)
     run("git", "config", "extensions.worktreeConfig", "true", cwd=project)
     run("git", "config", "--worktree", "core.hooksPath", ".githooks", cwd=project)
     run("git", "config", "--local", "core.hooksPath", "shared-hooks", cwd=project)
@@ -501,6 +544,7 @@ def test_activate_keeps_the_hooks_of_other_worktrees(
 
     assert result.returncode == 0, result.stderr
     assert hooks_path(run, project) == "shared-hooks"
+    assert (project / HOOK).stat().st_mode & 0o111
 
 
 def test_activate_does_not_ask_for_a_hook_in_a_nested_project(
@@ -577,6 +621,31 @@ def test_inspect_finds_rules_that_are_off(tmp_path: Path, setup: Run) -> None:
     assert "MISSING  ty missing-type-argument rule" in report
     assert "OK       pytest in the dev group" in report
     assert "OK       pytest-cov in the dev group" in report
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        "tool = 1",
+        "project = 1\ndependency-groups = 1\nbuild-system = 1",
+        "[tool]\nuv = 1\nruff = 1\nty = 1\npoetry = 1",
+        "[tool]\nruff.lint = 1\nty.rules = 1\npoetry.group = 1",
+        "[tool.ruff.lint]\nselect = 1\nextend-select = [[]]\nignore = 1",
+        "[project]\ndependencies = 1\noptional-dependencies = 1\ndynamic = 1",
+        "[project]\ndynamic = [1]\noptional-dependencies.a = 1",
+        "[dependency-groups]\ndev = 1",
+        "[dependency-groups]\ndev = [1, {include-group = [1]}]",
+    ],
+)
+def test_inspect_accepts_values_of_an_incorrect_type(
+    tmp_path: Path, setup: Run, config: str
+) -> None:
+    (tmp_path / "pyproject.toml").write_text(config)
+
+    report = report_lines(setup, tmp_path)
+
+    assert "OK pyproject.toml" in report
+    assert "MISSING pytest in the dev group" in report
 
 
 def test_inspect_gives_priority_to_uv_toml(tmp_path: Path, setup: Run) -> None:
