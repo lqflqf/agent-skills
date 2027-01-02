@@ -11,11 +11,14 @@ Do not change files and do not run the code of the project in this step.
 ```bash
 uv run --script <skill-dir>/scripts/setup.py inspect <project-dir>
 uvx ruff check --isolated --no-cache --select ANN --ignore ANN401 --statistics <project-dir>
+uv tool list --outdated
 ```
 
 If the first command stops with code 3, the project is in a uv workspace. Do not migrate it. Read [uv workspaces](./nested-and-hooks.md), and do not continue with this procedure.
 
-The second command counts the missing type hints. Use the lines of the report as follows:
+The second command counts the missing type hints. The third command shows if the global ruff and ty are out of date. If it fails, continue without it.
+
+Use the lines of the report as follows:
 
 | Line | Action |
 |---|---|
@@ -30,7 +33,7 @@ The second command counts the missing type hints. Use the lines of the report as
 
 If there are no missing type hints, no rules that do not agree, and no `MISSING`, `CONFLICT`, or `REVIEW` lines, tell the user that the project already has the setup. Then stop.
 
-`PARENT` and `SKIPPED` lines are not missing parts of the setup. Tell the user about them also in this case.
+`PARENT` and `SKIPPED` lines, and global tools that are out of date, are not missing parts of the setup. Tell the user about them also in this case.
 
 If a part of the setup is already present, do only the steps for the missing parts.
 
@@ -42,6 +45,7 @@ Include these items:
 - The files that you will delete
 - The number of missing type hints
 - The old tools that you recommend to remove. ruff and ty do not replace all functions of mypy, pylint, or tox.
+- If ruff or ty is out of date, the upgrade from the installed version to the latest version. Tell the user that it changes the checks of all projects, and can block commits in them. The user can refuse it and accept the other changes.
 - The questions that the user must answer
 
 **Stop, and wait for the answer.** A request to migrate is not an answer, because the user does not know the changes yet. Continue immediately only if the user already accepted all the changes.
@@ -51,7 +55,7 @@ If there are many missing type hints, let the user select one option: add them a
 ## 3. Record the initial state
 
 1. If there is no Git repository, run `git init` in the project directory.
-2. Install the global tools if they are missing: `uv tool install ruff` and `uv tool install ty`.
+2. Install the global tools if they are missing: `uv tool install ruff` and `uv tool install ty`. If the user accepted the upgrade, run `uv tool upgrade ruff ty`. If the version does not change, the user pinned it. Keep the pin, and tell the user.
 3. Make a backup and two copies of the project. Use `before` for the tests of the old project. Convert the project in `after`.
 
    ```bash
