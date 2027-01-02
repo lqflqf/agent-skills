@@ -379,12 +379,39 @@ def activate(target: Path) -> None:
     print(f"Git hook: active ({HOOKS_DIR}/pre-commit)")
 
 
-def install_global_tools(uv: str) -> None:
+def newer_versions(uv: str) -> dict[str, str]:
+    """Return the latest version of each global tool that is out of date.
+
+    The result is empty if the check fails, for example because an old uv does
+    not have this option. The setup does not depend on this check.
+    """
+    result = subprocess.run(
+        (uv, "tool", "list", "--outdated"),
+        env=clean_env(),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return {}
+    found = re.findall(r"^(\S+) v\S+ \[latest: (\S+)\]", result.stdout, re.MULTILINE)
+    return {tool: latest for tool, latest in found if tool in GLOBAL_TOOLS}
+
+
+def install_global_tools(uv: str) -> list[str]:
+    """Install the missing tools. Return the tools that are out of date.
+
+    Do not upgrade a tool, because all the projects of the user share it.
+    """
     tool_bin = Path(run(uv, "tool", "dir", "--bin"))
     for tool in GLOBAL_TOOLS:
         if not (tool_bin / tool).exists():
             run(uv, "tool", "install", tool)
-        print(f"Global tool: {run(str(tool_bin / tool), '--version')}")
+    newer = newer_versions(uv)
+    for tool in GLOBAL_TOOLS:
+        note = f" (latest: {newer[tool]})" if tool in newer else ""
+        print(f"Global tool: {run(str(tool_bin / tool), '--version')}{note}")
+    return sorted(newer)
 
 
 def write_if_missing(path: Path, content: str) -> None:
@@ -442,7 +469,7 @@ def new(args: argparse.Namespace) -> None:
             3,
         )
 
-    install_global_tools(uv)
+    outdated = install_global_tools(uv)
     target.mkdir(parents=True, exist_ok=True)
     progress.touch()
     if not (target / "pyproject.toml").exists():
@@ -482,6 +509,12 @@ def new(args: argparse.Namespace) -> None:
     progress.unlink()
     print(f"Project: {target} (package: src/{module.name})")
     print("Checks: ruff, ty, and pytest pass")
+    if outdated:
+        print(
+            "ACTION: ask the user whether to upgrade the global tools that are out "
+            f"of date: uv tool upgrade {' '.join(outdated)}. Tell the user that this "
+            "changes the checks of all projects, and can block commits in them."
+        )
     if not has_rules(target / "AGENTS.md"):
         print("ACTION: add the rules below to AGENTS.md")
     if not claude_reads_rules(target / "CLAUDE.md"):

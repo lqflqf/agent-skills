@@ -31,7 +31,7 @@ Do not use this skill for daily work in a project that has the setup. The `AGENT
 
   The current shell can have an old `PATH`. If `uv` is not found after the installation, use `~/.local/bin/uv`.
 
-Python is not necessary, because uv installs it. The `new` command installs ruff and ty with `uv tool install` if they are missing.
+Python is not necessary, because uv installs it. The `new` command installs ruff and ty with `uv tool install` if they are missing. If they are out of date, it prints an `ACTION`, and does not upgrade them.
 
 ## Create a Project
 
@@ -73,6 +73,7 @@ Read [the migration procedure](./references/migrate.md) before you start. It has
 ## Gotchas
 
 - **Do not add ruff or ty to the project.** They are global tools. The Git hook finds them in the uv tool directory.
+- **Do not upgrade ruff or ty without approval.** All the projects of the user share them, so a new version can block commits in other projects. If the user accepts, run `uv tool upgrade ruff ty`. If the version does not change, the user pinned it. Keep the pin, and tell the user.
 - **Do not write the setup files of a new project yourself.** The script creates them, and it does not replace files that exist.
 - **Put project rules in `AGENTS.md`, not in `CLAUDE.md`.** `CLAUDE.md` only imports it for Claude Code, so that all agents share one file.
 - **Some agents do not read `AGENTS.md` automatically.** If you are one of them, tell the user which setting is necessary. For Gemini CLI, it is `{"context": {"fileName": ["AGENTS.md", "GEMINI.md"]}}` in `.gemini/settings.json`.

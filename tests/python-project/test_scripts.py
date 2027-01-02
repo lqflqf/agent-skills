@@ -137,6 +137,7 @@ def test_new_library(tmp_path: Path, setup: Run) -> None:
     result = setup("new", "my-lib", "--lib", cwd=tmp_path)
 
     assert result.returncode == 0, result.stderr
+    assert "uv tool upgrade" not in result.stdout
     assert (tmp_path / "my-lib/src/my_lib/py.typed").is_file()
 
 
@@ -147,6 +148,27 @@ def test_second_run_changes_nothing(project: Path, setup: Run) -> None:
 
     assert result.returncode == 3
     assert snapshot(project) == before
+
+
+def test_new_reports_an_old_global_tool_and_does_not_upgrade_it(
+    tmp_path: Path, run: Run, setup: Run, env: dict[str, str]
+) -> None:
+    uv = Path(env["HOME"]) / ".local/bin/uv"
+    tools = {
+        "UV_TOOL_DIR": str(tmp_path / "tools"),
+        "UV_TOOL_BIN_DIR": str(tmp_path / "tool-bin"),
+    }
+    install = run(uv, "tool", "install", "ruff==0.17.0", cwd=tmp_path, **tools)
+    assert install.returncode == 0, install.stderr
+
+    result = setup("new", "demo", cwd=tmp_path, **tools)
+
+    assert result.returncode == 0, result.stderr
+    assert "Global tool: ruff 0.17.0 (latest: " in result.stdout
+    # The script installed the newest ty, so the upgrade is only for ruff.
+    assert "uv tool upgrade ruff. " in result.stdout
+    version = run(tmp_path / "tool-bin/ruff", "--version", cwd=tmp_path).stdout
+    assert version.strip() == "ruff 0.17.0"
 
 
 @pytest.mark.usefixtures("base_project")  # It installs the global tools.

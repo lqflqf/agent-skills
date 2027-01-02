@@ -57,7 +57,7 @@ No Git hook checks a project inside a repository, so an error can go into a comm
 - **GitHub Actions:** copy [the workflow](../templates/nested-ci.yml) to `.github/workflows/python-projects.yml` in the root of the repository. Replace `path/to/project` with the path of the project from the root, and `main` with the default branch. If this file exists, add only one line to `matrix.project`.
 - **A different CI system:** run the `run` commands of the workflow in the directory of the project.
 
-If the CI of the repository already runs the same checks for the project, no change is necessary. The workflow uses the newest ruff and ty, as the global tools do. Thus, a new version can find new errors in old code.
+If the CI of the repository already runs the same checks for the project, no change is necessary. The workflow uses the newest ruff and ty, but the global tools keep their version until the user upgrades them. Thus, CI can find errors that the local checks do not find. If this occurs, compare the versions, and recommend `uv tool upgrade ruff ty`.
 
 ## uv workspaces
 
