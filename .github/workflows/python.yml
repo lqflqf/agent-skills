@@ -29,6 +29,7 @@ jobs:
       - run: uvx ruff format --check .
       - run: uvx ruff check .
       - run: uvx --with pytest ty check --python-version 3.15 --exclude 'evals/*/fixtures/' .
+      - run: uvx --from shellcheck-py shellcheck skills/python-project/templates/pre-commit evals/python-project/fixture.sh
 
   test:
     runs-on: ubuntu-latest

@@ -18,6 +18,7 @@ for tool in ruff ty; do
 done
 
 # The checks read the files on disk, not the staged versions.
+# shellcheck disable=SC2016
 partly_staged=$(
     git diff --cached --name-only --relative --diff-filter=ACMR -z -- \
         '*.py' '*.pyi' pyproject.toml uv.lock .python-version |
